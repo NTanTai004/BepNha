@@ -1,0 +1,22 @@
+[
+  {
+    "id": "RT-01",
+    "title": "Actual socket handshake rejects invalid token; nonmember subscription denied",
+    "status": "PASS"
+  },
+  {
+    "id": "RT-02",
+    "title": "Member gets refresh, nonmember does not; SQL read includes committed message",
+    "status": "PASS"
+  },
+  {
+    "id": "RT-03",
+    "title": "Revoke membership disconnects channel, no subsequent chat refresh, HTTP denied",
+    "status": "PASS"
+  },
+  {
+    "id": "RT-04",
+    "title": "Reconnect after rejoin uses current interval only; retry deduplicates persisted message",
+    "status": "PASS"
+  }
+]

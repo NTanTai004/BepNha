@@ -1,0 +1,15 @@
+{
+  "name": "Bếp Nhà — React PWA & Express",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+  "forwardPorts": [5173, 3000],
+  "portsAttributes": {
+    "5173": { "label": "Bếp Nhà frontend", "onAutoForward": "notify" },
+    "3000": { "label": "Bếp Nhà API", "onAutoForward": "silent" }
+  },
+  "postCreateCommand": "npm ci",
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint", "esbenp.prettier-vscode"]
+    }
+  }
+}

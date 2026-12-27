@@ -1,0 +1,62 @@
+name: Kiểm thử Bếp Nhà
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local:
+    name: Build và kiểm thử nghiệp vụ độc lập
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:db
+      - run: node tests/qa-http.mjs
+      - run: node tests/qa-realtime.mjs
+
+  concurrency:
+    name: PostgreSQL 17 — hai giao dịch đồng thời
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: local_fixture_only
+          POSTGRES_DB: disposable_bep_nha
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test_user -d disposable_bep_nha"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL_TEST: postgresql://test_user:local_fixture_only@127.0.0.1:5432/disposable_bep_nha
+      CONFIRM_DISPOSABLE_DATABASE: 'YES'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: Tạo CSDL fixture cô lập
+        run: |
+          for f in 01_schema.sql 02_functions.sql 04_catalog_seed.sql 90_demo_seed.sql; do
+            psql "$DATABASE_URL_TEST" -v ON_ERROR_STOP=1 -f "database/$f"
+          done
+      - run: node database/92_concurrency_test.mjs

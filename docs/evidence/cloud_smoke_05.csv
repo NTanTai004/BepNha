@@ -1,0 +1,28 @@
+label,actual,expected,status
+PostgreSQL >= 15,true,true,PASS
+Base tables,46,46,PASS
+Base columns,351,351,PASS
+Foreign keys incl. Supabase Auth,101,101,PASS
+RLS enabled tables,46,46,PASS
+Auth FK target,true,true,PASS
+Auth user id mandatory,NO,NO,PASS
+Anonymous schema access,false,false,PASS
+Authenticated schema access,false,false,PASS
+Service API schema access,false,false,PASS
+Anonymous inventory SELECT,false,false,PASS
+Client cooking RPC EXECUTE,false,false,PASS
+Backend stock UPDATE,false,false,PASS
+Backend raw group chat SELECT,false,false,PASS
+Backend cooking procedure EXECUTE,true,true,PASS
+Backend gated group history EXECUTE,true,true,PASS
+Worker raw group chat SELECT,false,false,PASS
+Dormant NOLOGIN service roles,2,2,PASS
+Starter categories,9,9,PASS
+Starter units,7,7,PASS
+Starter foods,18,18,PASS
+Validated starter recipes,3,3,PASS
+No unverified barcode data,0,0,PASS
+No unsourced durations,0,0,PASS
+No demo/other app accounts,0,0,PASS
+No private spaces,0,0,PASS
+No private inventory,0,0,PASS

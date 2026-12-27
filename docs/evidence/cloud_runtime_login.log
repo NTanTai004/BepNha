@@ -1,0 +1,3 @@
+PASS Database config
+FAIL Remote PostgreSQL login + verified TLS: EAI_AGAIN
+SUMMARY PASS=1 FAIL=1 SKIP=0

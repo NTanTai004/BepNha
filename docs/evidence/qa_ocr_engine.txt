@@ -1,0 +1,12 @@
+Synthetic, 800×470 receipt fixture (not personal data), generated text, Vietnamese + English.
+Tesseract.js 6.0.1, pinned @tesseract.js-data/vie + eng, LSTM 4.0.0_best_int; actual WASM OCR local.
+Engine confidence: 83 (internal score, not a measured correctness/accuracy rate).
+Observed output:
+HOA DON KIEM THU
+
+Gao trắng 0.2 kg 4.000
+Cachua 250g 8.000
+Trứnggà 4 quad 12.000
+TONG CONG: 24.000 VND
+
+Conservative parser suggestions: Gạo trắng 0.2 kg, 4000 VND; Cà chua 250 g, 8000 VND; Trứng gà identified but amount/unit/price left blank due ambiguous "quad". All are editable draft suggestions. No expiry derived.

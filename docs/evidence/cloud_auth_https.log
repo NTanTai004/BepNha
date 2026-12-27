@@ -1,0 +1,6 @@
+PASS Auth config
+PASS Auth health HTTPS
+PASS Auth email verification remains enabled
+PASS Auth rejects missing bearer token
+SKIP Auth email delivery/password reset (requires dedicated mailbox fixture)
+SUMMARY PASS=4 FAIL=0 SKIP=1

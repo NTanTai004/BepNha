@@ -1,0 +1,12 @@
+Native PostgreSQL 17.12 — standalone, disposable, loopback TCP/TLS with local CA (not Supabase Cloud).
+Real app Express middleware/pg.Pool connection. HTTP Auth verification endpoint is synthetic, not actual Supabase Auth.
+PASS NATIVE-DRV-01 pg.Pool actual native TLS + least privilege role
+PASS NATIVE-DRV-02 real HTTP auth gate calls synthetic Auth verification endpoint, invalid rejected
+PASS NATIVE-DRV-03 FK-linked profile and personal space; outsider denied
+PASS NATIVE-DRV-04 HTTP intake draft/confirm works via real PostgreSQL driver
+PASS NATIVE-DRV-05 close/reopen backend pool preserves persisted data; idempotent retry
+PASS NATIVE-DRV-06 worker starts via verified TLS with distinct restricted role
+PASS NATIVE-DRV-07 worker writes real native reminder, repeat deduplicates
+NATIVE TLS RUNTIME 7/7 PASS. Exit code 0; database stopped.
+First expanded run passed assertions but unhandled idle pool error 57P01 during teardown (exit 1).
+After patch: sanitized pool error listener + startup failure cleanup, repeat run all 7 passed, exit 0.

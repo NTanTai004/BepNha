@@ -1,0 +1,240 @@
+{
+  "counts": {
+    "PASS": 46,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT RUN": 0
+  },
+  "results": [
+    {
+      "id": "SEC-01A",
+      "title": "API rejects missing, false and unverified bearer",
+      "status": "PASS"
+    },
+    {
+      "id": "FR01-01A",
+      "title": "Profile automatically creates exactly one personal space, separate identities",
+      "status": "PASS"
+    },
+    {
+      "id": "FR01-02A",
+      "title": "Create household, invite member/viewer, reject outsider",
+      "status": "PASS"
+    },
+    {
+      "id": "FR01-03A",
+      "title": "Personal profile preferences and ordered widgets isolated per user",
+      "status": "PASS"
+    },
+    {
+      "id": "CAT-01",
+      "title": "Catalog and locations match actual SQL seed; mappings scoped",
+      "status": "PASS"
+    },
+    {
+      "id": "SEC-02A",
+      "title": "Malformed UUID, field injection, unauthorized writes",
+      "status": "PASS"
+    },
+    {
+      "id": "FR02-01",
+      "title": "Draft multi-line input and no stock update until confirm; amend draft",
+      "status": "PASS"
+    },
+    {
+      "id": "FR02-05A",
+      "title": "Idempotent draft and confirmation, conflicting payload rejected",
+      "status": "PASS"
+    },
+    {
+      "id": "FR02-03A",
+      "title": "Unknown barcode never guesses expiry, malformed code rejected",
+      "status": "PASS"
+    },
+    {
+      "id": "FR03-01A",
+      "title": "Invalid count/mass conversion rejects whole group; no inventory increment",
+      "status": "PASS"
+    },
+    {
+      "id": "FR03-02A",
+      "title": "Exact, estimated, actual expired and reference dates separate",
+      "status": "PASS"
+    },
+    {
+      "id": "FR04-01A",
+      "title": "Structured new recipe validated; recommendation filters and exact vs estimates",
+      "status": "PASS"
+    },
+    {
+      "id": "FR04-02A",
+      "title": "Avoided ingredient excluded, separate preferences per member",
+      "status": "PASS"
+    },
+    {
+      "id": "FR04-03A",
+      "title": "Private AI conversation; deterministic recommendation agrees with stock, no write",
+      "status": "PASS"
+    },
+    {
+      "id": "FR05-01",
+      "title": "Create two active meals × 250g; shortage 150g; stock not touched",
+      "status": "PASS"
+    },
+    {
+      "id": "FR05-02",
+      "title": "Confirm actual 220g FEFO; 200+20 consumed, 130 left; retry",
+      "status": "PASS"
+    },
+    {
+      "id": "FR05-03A",
+      "title": "Shopping generated from shortage; repeat does not add duplicate; tick only",
+      "status": "PASS"
+    },
+    {
+      "id": "FR05-03B",
+      "title": "Confirm purchase once, conflicting same key denied, final stock 250",
+      "status": "PASS"
+    },
+    {
+      "id": "FR05-04",
+      "title": "Insufficient stock rollback; concurrent HTTP confirms of same meal only once",
+      "status": "PASS"
+    },
+    {
+      "id": "FR03-03",
+      "title": "Adjustment prevents negative, expired consume rejects, discard logs",
+      "status": "PASS"
+    },
+    {
+      "id": "FR07-01",
+      "title": "Stats separate mass/count and costs; observer sees same state",
+      "status": "PASS"
+    },
+    {
+      "id": "FR07-02A",
+      "title": "Regular user denied global administration",
+      "status": "PASS"
+    },
+    {
+      "id": "FR06-01A",
+      "title": "Save personal notification preferences and low stock alert threshold",
+      "status": "PASS"
+    },
+    {
+      "id": "FR08-01A",
+      "title": "Text chat, reload, retry same request, role and outside isolation",
+      "status": "PASS"
+    },
+    {
+      "id": "FR08-02A",
+      "title": "New member sees no historical messages/pin and old reply denied",
+      "status": "PASS"
+    },
+    {
+      "id": "FR08-03A",
+      "title": "Visible reaction, reply, recipe share, pin, read/unread",
+      "status": "PASS"
+    },
+    {
+      "id": "FR08-02B",
+      "title": "Revoke membership then rejoin: no access or old history, receive new after rejoin",
+      "status": "PASS"
+    },
+    {
+      "id": "FR06-02A",
+      "title": "Push config unavailable does not mutate data; in-app notification reads work",
+      "status": "PASS"
+    },
+    {
+      "id": "SEC-01B",
+      "title": "Demo auth cannot attach to a live DB; spoof actor input ignored",
+      "status": "PASS"
+    },
+    {
+      "id": "SEC-01C",
+      "title": "Wrong verified email rejects invite token; viewer cannot issue invites; replay rejected",
+      "status": "PASS"
+    },
+    {
+      "id": "FR08-03B",
+      "title": "Local image upload, binary auth download, spoof MIME rejected, revoked cutoff inaccessible",
+      "status": "PASS"
+    },
+    {
+      "id": "SEC-01D",
+      "title": "Scoped food preference inaccessible after household revocation; custom food not cross-space",
+      "status": "PASS"
+    },
+    {
+      "id": "FR06-01B",
+      "title": "Worker generates reminders from real inventory/meal rows; second scan is dedup; member isolation",
+      "status": "PASS"
+    },
+    {
+      "id": "FR04-03B",
+      "title": "AI request retry reuses response; changed content with same key rejected",
+      "status": "PASS"
+    },
+    {
+      "id": "FR05-04B",
+      "title": "Cooking retry changed actual amount conflicts; zero stock remains zero",
+      "status": "PASS"
+    },
+    {
+      "id": "FR06-02B",
+      "title": "Push subscription local record ownership, re-registration, opt-out and SSRF hostname rejection",
+      "status": "PASS"
+    },
+    {
+      "id": "FR08-04",
+      "title": "Chat notification enqueue: active recipient, mute suppresses push, dedup, revoked history hidden",
+      "status": "PASS"
+    },
+    {
+      "id": "FR03-04",
+      "title": "Immutable ledger API: actor, positive/negative movements, reconciliation and cross-space denial",
+      "status": "PASS"
+    },
+    {
+      "id": "FR01-04",
+      "title": "Diners can be active users, duplicates and outsider rollback; reading shows expected participants",
+      "status": "PASS"
+    },
+    {
+      "id": "FR07-01B",
+      "title": "Stats group by category, unit, operation, without summing unlike dimensions",
+      "status": "PASS"
+    },
+    {
+      "id": "FR07-02B",
+      "title": "Global admin positive CRUD, role isolated from household, audit persisted",
+      "status": "PASS"
+    },
+    {
+      "id": "SEC-05",
+      "title": "Global admin cannot publish private household food or access scoped recipe; ordinary routes denied",
+      "status": "PASS"
+    },
+    {
+      "id": "FR04-04A",
+      "title": "Optional AI draft endpoint consent/no key and permission deny; no external call without consent",
+      "status": "PASS"
+    },
+    {
+      "id": "FR04-04B",
+      "title": "AI draft mock provider through HTTP: minimal context, no write before confirm, invalid result blocked",
+      "status": "PASS"
+    },
+    {
+      "id": "FR04-05",
+      "title": "Budget API values known FEFO lot fractions and keeps unknown prices distinct",
+      "status": "PASS"
+    },
+    {
+      "id": "FR08-05",
+      "title": "Share open rechecks current cutoff; joined_at changes on rejoin",
+      "status": "PASS"
+    }
+  ]
+}

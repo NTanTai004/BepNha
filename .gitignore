@@ -1,0 +1,20 @@
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+*.pglite
+private-data/
+artifacts/
+
+# Generated OCR assets (reproducible from package-lock)
+public/ocr/
+
+*.tsbuildinfo
+public/photo-model/

@@ -1,0 +1,142 @@
+import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
+import { Server } from "socket.io";
+import { getConfig } from "./config.mjs";
+import { createApp } from "./app.mjs";
+import { localDb, liveDb, one } from "./db.mjs";
+import { startWorker, enqueueChatNotification } from "./worker.mjs";
+import { authMiddleware } from "./auth.mjs";
+import { uuid } from "./validation.mjs";
+const config = getConfig();
+const demo =
+  process.env.BEPNHA_LOCAL_DEMO === "1" || process.env.LOCAL_TEST_MODE === "1";
+if (demo && process.env.NODE_ENV === "production")
+  throw Error("Local demo disabled in production");
+if (demo && !["127.0.0.1", "localhost", "::1"].includes(config.host))
+  throw Error("Local demo can only bind to loopback");
+let localUsers;
+let db,
+  workerDb,
+  stopWorker = () => {};
+if (demo) {
+  config.supabaseUrl = null;
+  config.anonKey = null;
+  config.geminiKey = null;
+  config.vapidPrivateKey = null;
+  config.vapidPublicKey = null;
+  config.storageKey = null;
+  config.development = true;
+  config.storageDir = "private-data/local-demo";
+  localUsers = ["Chủ bếp", "Thành viên thử", "Người xem thử"].map(
+    (display_name, i) => ({
+      id: `90000000-0000-4000-8000-00000000000${i + 1}`,
+      email: `demo${i + 1}@example.test`,
+      token: randomBytes(32).toString("base64url"),
+      email_confirmed_at: new Date().toISOString(),
+      user_metadata: { display_name },
+    }),
+  );
+  db = await localDb({ authUsers: localUsers });
+  workerDb = { tx: (fn) => db.tx(fn, "bep_nha_worker") };
+} else {
+  if (!config.supabaseUrl || !config.anonKey)
+    throw Error("SUPABASE_URL and SUPABASE_ANON_KEY are required");
+  try {
+    db = await liveDb(config.databaseUrl, config.setRole);
+  } catch (e) {
+    console.error(
+      "Không thể kết nối PostgreSQL bằng tài khoản backend hạn chế. Kiểm tra cấu hình/TLS/quyền và mạng.",
+      e.code ?? "DATABASE_INIT",
+    );
+    process.exit(1);
+  }
+  if (config.workerUrl)
+    try {
+      workerDb = await liveDb(config.workerUrl, config.workerRole, "worker");
+    } catch (e) {
+      console.warn(
+        "Không thể khởi động worker thông báo; API vẫn hoạt động, nhưng chưa có lịch nhắc tự động.",
+        e.code ?? "WORKER_INIT",
+      );
+    }
+}
+config.workerEnabled = Boolean(workerDb);
+let io;
+const auth = authMiddleware(db, config, localUsers);
+const authenticate = (socket) =>
+  new Promise((resolve, reject) => {
+    const req = {
+      get: (key) =>
+        key === "Authorization"
+          ? `Bearer ${socket.handshake.auth?.token ?? ""}`
+          : undefined,
+    };
+    auth(req, {}, (e) => (e ? reject(e) : resolve(req.actor)));
+  });
+const notify = (space, message) => {
+  if (workerDb && message)
+    void enqueueChatNotification(
+      workerDb,
+      space,
+      message.room_id,
+      message.message_id,
+    ).catch((e) =>
+      console.warn("Chat notification unavailable:", e.code ?? e.name),
+    );
+  void (async () => {
+    for (const socket of io.sockets.sockets.values()) {
+      if (socket.data.space !== space) continue;
+      try {
+        const actor = await authenticate(socket);
+        await db.tx((c) =>
+          c.query("SELECT require_member($1,$2,false)", [space, actor.id]),
+        );
+        socket.emit("chat:refresh");
+      } catch {
+        socket.data.space = null;
+        socket.emit("chat:access-revoked");
+      }
+    }
+  })();
+};
+const app = createApp({ db, config, localUsers, notify });
+const server = createServer(app);
+io = new Server(server, { maxHttpBufferSize: 4096 });
+io.use((socket, next) => {
+  authenticate(socket)
+    .then((actor) => {
+      socket.data.actor = actor.id;
+      next();
+    })
+    .catch(() => next(Error("Unauthorized")));
+});
+io.on("connection", (socket) => {
+  socket.on("chat:subscribe", async (space, ack) => {
+    try {
+      const id = uuid.parse(space),
+        actor = await authenticate(socket);
+      await db.tx((c) =>
+        c.query("SELECT require_member($1,$2,false)", [id, actor.id]),
+      );
+      socket.data.space = id;
+      if (typeof ack === "function") ack({ ok: true });
+    } catch {
+      socket.data.space = null;
+      if (typeof ack === "function") ack({ ok: false });
+    }
+  });
+});
+server.listen(config.port, config.host, () =>
+  console.log(`Bếp Nhà: http://${config.host}:${config.port} (${db.mode})`),
+);
+if (workerDb) stopWorker = startWorker(workerDb, config);
+async function close() {
+  stopWorker();
+  io.close();
+  server.close();
+  if (workerDb?.close && workerDb !== db) await workerDb.close();
+  await db.close();
+  process.exit(0);
+}
+process.on("SIGINT", close);
+process.on("SIGTERM", close);

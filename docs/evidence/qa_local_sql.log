@@ -1,0 +1,102 @@
+Engine: PostgreSQL 17.5 on aarch64-unknown-linux-gnu, compiled by emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 3.1.74 (1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5), 32-bit
+PASS script 01_schema.sql
+PASS script 02_functions.sql
+PASS script 04_catalog_seed.sql
+PASS script 90_demo_seed.sql
+PASS 45 business assertions
+01 PASS 46 portable tables
+02 PASS 100 portable foreign keys
+03 PASS Unit normalization kg → g (200 + 150)
+04 PASS Initial rice stock 350g
+05 PASS Plan two meals: 500 needed, 350 stock, 150 shortage (no depletion)
+06 PASS Intake confirmation retry returns original operation
+07 PASS Outsider, global admin without membership, and viewer writes denied
+08 PASS Stale meal revision does not modify stock
+09 PASS Negative, duplicate, and missing explicit actual lines rejected
+10 PASS Multi-ingredient insufficient stock rolls back earlier lot deductions and operation
+11 PASS FEFO real quantity 220 → A 0g, B 130g; meal cooked
+12 PASS Immutable FEFO movements -200g and -20g
+13 PASS Meal retry even new request key returns same operation; no double deduction
+14 PASS Remaining meal needs 250g, shortage recalculated to 120g
+15 PASS Checklist tick alone does not change inventory
+16 PASS Confirm purchase 120g once, stock 250g, no remaining shortage
+17 PASS Purchase retry returns same stock operation
+18 PASS Receipt explicitly linked to previously imported shopping item is rejected
+19 PASS Duplicate fingerprint requires explicit review; no automatic merge
+20 PASS Second meal consumes remaining 250g; zero stock, no pending shortage
+21 PASS Intake invalid count↔mass unit rolls back all rows
+22 PASS Unreadable OCR/photo remains draft; no auto inventory write
+23 PASS Cross-space intake location FK rejected
+24 PASS Immutable inventory ledger cannot be edited
+25 PASS Expiry/reference/unknown/estimated quantities displayed separately
+26 PASS Actual expired lot cannot be consumed even with reference override; discard allowed
+27 PASS Future meal forecast excludes lot expiring before that date
+28 PASS Actual cook FEFO: future-date real lot then unknown estimated lot; past reference excluded
+29 PASS Past reference only eligible after explicit acknowledgement; past actual date still excluded
+30 PASS Positive adjustment creates separate lot, retries idempotent
+31 PASS Reused key different payload and overdraw rejected
+32 PASS Widget personalization isolated per user
+33 PASS Chat retry deduplicated by room, sender, client key
+34 PASS New member sees no earlier messages, pins or recipient metadata
+35 PASS Old attachment/reaction/share/reply target inaccessible
+36 PASS Visible reply is sanitized when parent predates membership; visible share works
+37 PASS New member may reply/react/read visible messages
+38 PASS Chat push eligible for active member with push enabled
+39 PASS Mute suppresses chat push
+40 PASS Revoked member loses stored history, message attachment and queued push access
+41 PASS Rejoin resets cutoff, old messages/pins/queued notifications inaccessible
+42 PASS Only new post-rejoin message visible, old reply parent hidden, unread count reset
+43 PASS Post-rejoin pin and read cursor work
+44 PASS Private AI history not readable by another household member
+45 PASS All lot balances reconcile to immutable signed movements
+PASS production-overlay script 01_schema.sql
+PASS production-overlay script 02_functions.sql
+PASS production-overlay script 03_supabase.sql
+PASS production-overlay script 04_catalog_seed.sql
+PASS 27 fresh-install smoke checks (mock Auth environment)
+PASS PostgreSQL >= 15 : true expected true
+PASS Base tables : 46 expected 46
+PASS Base columns : 351 expected 351
+PASS Foreign keys incl. Supabase Auth : 101 expected 101
+PASS RLS enabled tables : 46 expected 46
+PASS Auth FK target : true expected true
+PASS Auth user id mandatory : NO expected NO
+PASS Anonymous schema access : false expected false
+PASS Authenticated schema access : false expected false
+PASS Service API schema access : false expected false
+PASS Anonymous inventory SELECT : false expected false
+PASS Client cooking RPC EXECUTE : false expected false
+PASS Backend stock UPDATE : false expected false
+PASS Backend raw group chat SELECT : false expected false
+PASS Backend cooking procedure EXECUTE : true expected true
+PASS Backend gated group history EXECUTE : true expected true
+PASS Worker raw group chat SELECT : false expected false
+PASS Dormant NOLOGIN service roles : 2 expected 2
+PASS Starter categories : 9 expected 9
+PASS Starter units : 7 expected 7
+PASS Starter foods : 18 expected 18
+PASS Validated starter recipes : 3 expected 3
+PASS No unverified barcode data : 0 expected 0
+PASS No unsourced durations : 0 expected 0
+PASS No demo/other app accounts : 0 expected 0
+PASS No private spaces : 0 expected 0
+PASS No private inventory : 0 expected 0
+PASS Backend maps distinct verified Auth UUIDs to app users
+PASS ensure_profile retry idempotent
+PASS One automatic personal space per user
+PASS Unmapped auth.users UUID rejected by FK
+PASS Household creation yields chat room automatically
+PASS Restricted backend role can confirm reviewed intake via authorized transaction and trigger
+PASS Backend cannot directly mutate lot balance
+PASS Backend cannot elevate account role via generic UPDATE
+PASS Backend cannot read raw chat tables
+PASS Backend cannot read raw AI history table
+PASS Non-admin denied global admin operation
+PASS Backend reads chat through actor-gated interface
+PASS Gated history denies cross-household actor
+PASS Worker cannot read raw chat tables
+PASS Worker fan-out returns only eligible recipients, not message content
+PASS Anonymous role denied schema/table access
+PASS Authenticated browser role denied schema/table access
+PASS Auth deletion restricted until explicit retention/anonymization workflow
+ALL TEST SUITES PASSED — local PostgreSQL single-session; no live Supabase authentication or multi-session concurrency tested here.

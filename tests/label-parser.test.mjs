@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {parseLabelExpiry} from '../src/label-parser.ts';
+test('explicit HSD, expiry, complete ISO or Vietnamese date',()=>{assert.equal(parseLabelExpiry('NSX 01/12/2026\nHSD: 28/12/2026'),'2026-12-28');assert.equal(parseLabelExpiry('EXP 2027-01-05'),'2027-01-05');assert.equal(parseLabelExpiry('Hạn sử dụng: 1.2.2028'),'2028-02-01')});
+test('do not guess manufacture, best before, month only, malformed or conflicting labels',()=>{for(const t of ['NSX: 21/12/2026','Best before 22/12/2026','EXP 12/26','HSD 31/02/2027','HSD 01/02/2027 HSD 01/03/2027','Ngày 05/01/2027','HSD 01/01/27'])assert.equal(parseLabelExpiry(t),null,t)});

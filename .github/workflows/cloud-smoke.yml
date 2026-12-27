@@ -1,0 +1,26 @@
+# Manual smoke only. Requires operator-approved encrypted repository secrets;
+# never runs for pull requests or pushes. No credentials are in this repository.
+name: Supabase Cloud smoke (thủ công)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  smoke:
+    name: Thử kết nối PostgreSQL và Supabase Auth
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Smoke chỉ đọc (không gửi email, không tạo tài khoản)
+        run: node tests/cloud-runtime-smoke.mjs

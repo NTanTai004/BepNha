@@ -1,0 +1,8 @@
+Kiểm thử PostgreSQL native 17.12 (Linux x86_64; CSDL disposable local; KHÔNG phải Supabase Cloud).
+Ngày 28/12/2026 (UTC+07).
+Nạp 01_schema.sql, 02_functions.sql, 04_catalog_seed.sql, 90_demo_seed.sql.
+Chạy database/92_concurrency_test.mjs với 3 kết nối riêng: 2 giao dịch ghi + 1 kết nối quan sát.
+PASS second transaction waits on first transaction lock
+PASS after first commit, second transaction fails instead of overdraw
+PASS stock 130g, one cooked meal, retry no double deduction
+DISPOSABLE concurrency test finished; server stopped; exit code 0.

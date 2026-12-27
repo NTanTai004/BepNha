@@ -1,0 +1,25 @@
+role_name,label,status
+bep_nha_application,Connection limit 4,PASS
+bep_nha_application,Correct parent role inherited,PASS
+bep_nha_application,Inherited role privileges,PASS
+bep_nha_application,Intake execute only application,PASS
+bep_nha_application,Login permitted,PASS
+bep_nha_application,No postgres admin role,PASS
+bep_nha_application,No raw Auth read,PASS
+bep_nha_application,No raw chat read,PASS
+bep_nha_application,No raw stock writes,PASS
+bep_nha_application,Not privileged or RLS bypass,PASS
+bep_nha_application,Schema accessible,PASS
+bep_nha_application,Stock read permitted,PASS
+bep_nha_push_worker,Connection limit 4,PASS
+bep_nha_push_worker,Correct parent role inherited,PASS
+bep_nha_push_worker,Inherited role privileges,PASS
+bep_nha_push_worker,Intake execute only application,PASS
+bep_nha_push_worker,Login permitted,PASS
+bep_nha_push_worker,No postgres admin role,PASS
+bep_nha_push_worker,No raw Auth read,PASS
+bep_nha_push_worker,No raw chat read,PASS
+bep_nha_push_worker,No raw stock writes,PASS
+bep_nha_push_worker,Not privileged or RLS bypass,PASS
+bep_nha_push_worker,Schema accessible,PASS
+bep_nha_push_worker,Stock read permitted,PASS

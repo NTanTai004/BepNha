@@ -1,0 +1,109 @@
+{
+  "counts": {
+    "PASS": 17,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT RUN": 0
+  },
+  "results": [
+    {
+      "id": "UI-01",
+      "title": "Desktop 1440×900: login demo, dashboard and responsive width",
+      "status": "PASS",
+      "evidence": "Desktop UI thật; không tràn chiều ngang."
+    },
+    {
+      "id": "UI-02",
+      "title": "Four intake methods visible; create and confirm editable two-lot stock from UI",
+      "status": "PASS",
+      "evidence": "0g trước xác nhận; hai lô 200g+150g, tồn 350g sau xác nhận."
+    },
+    {
+      "id": "UI-03",
+      "title": "Pantry search/filter: explicit empty result and restore",
+      "status": "PASS"
+    },
+    {
+      "id": "UI-04",
+      "title": "Read EAN-13 from synthetic barcode photo; label date remains blank",
+      "status": "PASS",
+      "evidence": "ZXing đọc mã 3017620422003; không tự điền hạn trên nhãn hoặc ghi kho."
+    },
+    {
+      "id": "UI-15",
+      "title": "Read explicitly labelled HSD from synthetic photo; require manual apply",
+      "status": "PASS",
+      "evidence": "OCR đọc HSD 31/01/2027; ngày chỉ vào nháp sau nút xác nhận, kho không đổi."
+    },
+    {
+      "id": "UI-05",
+      "title": "Browser OCR engine recognizes synthetic receipt, generates draft suggestions",
+      "status": "PASS",
+      "evidence": "OCR thật đọc hai lượng rõ, tạo dòng gợi ý có thể sửa; không có hạn tự suy đoán, kho giữ nguyên."
+    },
+    {
+      "id": "UI-06",
+      "title": "Browser photo recognition via COCO-SSD",
+      "status": "PASS",
+      "evidence": "Ảnh cà rốt được mô hình thật nhận diện; chỉ gợi ý nhãn, không đoán lượng/hạn."
+    },
+    {
+      "id": "UI-07",
+      "title": "Recipe and meal UI: create structured recipe, schedule, change actual dose, confirm FEFO",
+      "status": "PASS",
+      "evidence": "Lên bữa không đổi kho; gõ lượng dùng 220g rồi xác nhận → còn 130g."
+    },
+    {
+      "id": "UI-08",
+      "title": "Navigation settings, household creation and real message send/read",
+      "status": "PASS"
+    },
+    {
+      "id": "UI-09",
+      "title": "Statistics, shopping and AI assistant screens open without runtime error",
+      "status": "PASS"
+    },
+    {
+      "id": "UI-13",
+      "title": "Shopping UI checklist grouped, explicit confirm purchase updates inventory",
+      "status": "PASS",
+      "evidence": "Checklist không tự tăng kho; xác nhận 120g mới tăng đúng 120g."
+    },
+    {
+      "id": "UI-16",
+      "title": "Ledger history displayed from actual stock movements",
+      "status": "PASS",
+      "evidence": "Hiện số biến động nhập/xuất và người thực hiện từ ledger SQL thật."
+    },
+    {
+      "id": "UI-14",
+      "title": "Widget reorder and hide state persisted, visible dashboard changes",
+      "status": "PASS",
+      "evidence": "Đổi thứ tự và ẩn widget lưu trong SQL; trang chủ theo bố cục đã lưu; khôi phục thành công."
+    },
+    {
+      "id": "UI-10",
+      "title": "Mobile viewport 390×844: responsive nav, no horizontal overflow, intake button",
+      "status": "PASS"
+    },
+    {
+      "id": "UI-11",
+      "title": "Production service worker installed; cache excludes API, tokens, chat and stock",
+      "status": "PASS",
+      "evidence": "Manifest/SW thật, cache shell không chứa URL nhạy cảm; offline hiển thị trang dự phòng."
+    },
+    {
+      "id": "UI-17",
+      "title": "Admin UI explicit isolated QA admin: add/edit/deactivate public category and browse tabs",
+      "status": "PASS",
+      "evidence": "Admin test cục bộ tạo/sửa/ẩn danh mục bằng giao diện; dữ liệu SQL phản ánh đúng; mở tab công thức và nguồn."
+    },
+    {
+      "id": "UI-12",
+      "title": "Client JavaScript runtime exception check",
+      "status": "PASS",
+      "evidence": "Không có pageerror trong các thao tác đã chạy."
+    }
+  ],
+  "networkErrors": []
+}

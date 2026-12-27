@@ -1,0 +1,959 @@
+import { AdminPanel } from "./admin";
+import { useEffect, useState } from "react";
+import {
+  UserRound,
+  Home,
+  Users,
+  Bell,
+  ChartNoAxesColumn,
+  ArrowUp,
+  ArrowDown,
+  GripVertical,
+  LogOut,
+  Copy,
+  Plus,
+  Settings,
+  Info,
+  Check,
+  Trash2,
+} from "lucide-react";
+import type { PageProps } from "./main";
+import { today, plusDays, goals, number, money, type Row } from "./api";
+import {
+  SectionTitle,
+  Field,
+  Modal,
+  Loading,
+  ErrorBox,
+  Result,
+  useResource,
+  useAction,
+  Empty,
+} from "./ui";
+const widgetNames: Record<string, string> = {
+  today: "Bữa ăn hôm nay",
+  expiring: "Ưu tiên dùng trước",
+  pantry: "Tủ thực phẩm",
+  shopping: "Danh sách mua sắm",
+  stats: "Góc tiết kiệm",
+  family: "Căn bếp cùng nhau",
+};
+const alertNames: Record<string, string> = {
+  expiry: "Hạn ghi trên nhãn",
+  reference_date: "Mốc bảo quản tham khảo",
+  low_stock: "Thực phẩm dưới ngưỡng",
+  meal_reminder: "Nhắc thực đơn",
+  chat: "Tin nhắn gia đình",
+};
+const roleNames: Record<string, string> = {
+  owner: "Chủ hộ",
+  member: "Thành viên",
+  viewer: "Chỉ xem",
+};
+export function SettingsPage(p: PageProps & { logout: () => void }) {
+  const { api, space, me, config, refresh } = p;
+  const path = `/spaces/${space.id}`;
+  const [display, setDisplay] = useState(me.display_name),
+    [goal, setGoal] = useState(me.preferences?.goal ?? "use_soon"),
+    [minutes, setMinutes] = useState(
+      String(me.preferences?.max_cook_minutes ?? ""),
+    ),
+    [timezone, setTimezone] = useState(
+      me.preferences?.timezone ?? "Asia/Ho_Chi_Minh",
+    ),
+    [widgets, setWidgets] = useState<Row[]>(
+      me.widgets?.length
+        ? me.widgets
+        : Object.keys(widgetNames).map((widget_code) => ({
+            widget_code,
+            visible: true,
+          })),
+    ),
+    [drag, setDrag] = useState<number | null>(null),
+    [newSpace, setNewSpace] = useState(false),
+    [name, setName] = useState(""),
+    [joinToken, setJoinToken] = useState(""),
+    [inviteEmail, setInviteEmail] = useState(""),
+    [inviteRole, setInviteRole] = useState("member"),
+    [invitation, setInvitation] = useState(""),
+    [foodId, setFoodId] = useState(""),
+    [foodPref, setFoodPref] = useState("like"),
+    [notifKind, setNotifKind] = useState("expiry"),
+    [inapp, setInapp] = useState(true),
+    [push, setPush] = useState(false),
+    [quietFrom, setQuietFrom] = useState(""),
+    [quietUntil, setQuietUntil] = useState("");
+  const members = useResource<Row[]>(() => api(path + "/members"), [path]);
+  const catalog = useResource(() => api(path + "/catalog"), [path]);
+  const preferences = useResource<Row[]>(
+    () => api("/me/food-preferences"),
+    [path],
+  );
+  const notification = useResource<Row[]>(
+    () => api("/me/notification-preferences"),
+    [api],
+  );
+  const a = useAction();
+  const currentPref = notification.value?.find((n) => n.kind === notifKind);
+  useEffect(() => {
+    setInapp(currentPref?.in_app_enabled ?? true);
+    setPush(currentPref?.push_enabled ?? false);
+    setQuietFrom(currentPref?.quiet_from?.slice(0, 5) ?? "");
+    setQuietUntil(currentPref?.quiet_until?.slice(0, 5) ?? "");
+  }, [notifKind, notification.value]);
+  function reorder(i: number, j: number) {
+    if (j < 0 || j >= widgets.length) return;
+    setWidgets((arr) => {
+      const next = [...arr];
+      const [moved] = next.splice(i, 1);
+      next.splice(j, 0, moved);
+      return next;
+    });
+  }
+  const saveWidgets = () =>
+    a.run(async () => {
+      await api("/me/widgets", {
+        method: "PUT",
+        body: {
+          widgets: widgets.map(({ widget_code, visible }) => ({
+            widget_code,
+            visible,
+          })),
+        },
+      });
+      refresh();
+    }, "Đã lưu bố cục trang chủ.");
+  const subscribe = async () => {
+    if (!config.vapidPublicKey || !config.pushEnabled)
+      throw Error(
+        "Chưa có cấu hình dịch vụ đẩy. Thông báo trong ứng dụng vẫn khả dụng khi worker chạy.",
+      );
+    if (!("serviceWorker" in navigator) || !("PushManager" in window))
+      throw Error(
+        "Thiết bị không hỗ trợ Web Push. Trên iPhone, cài PWA vào màn hình chính nếu cần.",
+      );
+    const registration = await navigator.serviceWorker.ready;
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") throw Error("Chưa cấp quyền nhận thông báo.");
+    const urlsafe = config.vapidPublicKey.replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(
+      atob(urlsafe.padEnd(Math.ceil(urlsafe.length / 4) * 4, "=")),
+      (c) => c.charCodeAt(0),
+    );
+    const existing = await registration.pushManager.getSubscription();
+    const sub =
+      existing ??
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: bytes,
+      }));
+    const r = await api("/push-subscriptions", {
+      method: "POST",
+      body: {
+        ...sub.toJSON(),
+        id: sessionStorage.getItem("bepnha-push-subscription") || undefined,
+      },
+    });
+    sessionStorage.setItem("bepnha-push-subscription", r.id);
+    setPush(true);
+  };
+  const unsubscribe = async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const sub = await registration.pushManager.getSubscription();
+    const id = sessionStorage.getItem("bepnha-push-subscription");
+    if (id) await api("/push-subscriptions/" + id, { method: "DELETE" });
+    await sub?.unsubscribe();
+    sessionStorage.removeItem("bepnha-push-subscription");
+    setPush(false);
+  };
+  return (
+    <div className="settings-grid">
+      <section className="card settings-section">
+        <SectionTitle
+          title="Tài khoản cá nhân"
+          description="Tên hiển thị và mục tiêu bạn muốn ưu tiên."
+        />
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void a.run(async () => {
+              await api("/me", {
+                method: "PATCH",
+                body: { display_name: display },
+              });
+              await api("/me/preferences", {
+                method: "PUT",
+                body: {
+                  goal,
+                  max_cook_minutes: minutes ? Number(minutes) : null,
+                  timezone,
+                },
+              });
+              refresh();
+            }, "Đã lưu hồ sơ.");
+          }}
+        >
+          <Field label="Tên hiển thị">
+            <input
+              required
+              maxLength={120}
+              value={display}
+              onChange={(e) => setDisplay(e.target.value)}
+            />
+          </Field>
+          <Field label="Email xác minh">
+            <input value={me.email ?? ""} disabled />
+          </Field>
+          <Field label="Mục tiêu mặc định">
+            <select value={goal} onChange={(e) => setGoal(e.target.value)}>
+              {goals.map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Thời gian nấu tối đa (phút)">
+            <input
+              type="number"
+              min="1"
+              value={minutes}
+              onChange={(e) => setMinutes(e.target.value)}
+              placeholder="Không giới hạn"
+            />
+          </Field>
+          <Field label="Múi giờ">
+            <select
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+            >
+              <option>Asia/Ho_Chi_Minh</option>
+              <option>Asia/Singapore</option>
+              <option>UTC</option>
+            </select>
+          </Field>
+          <button className="btn primary" disabled={a.busy}>
+            Lưu thông tin
+          </button>
+        </form>
+      </section>
+      <section className="card settings-section">
+        <SectionTitle
+          title="Không gian gia đình"
+          description="Kho cá nhân và kho chung được tách riêng."
+        />
+        <p>
+          <b>{space.name}</b> · {roleNames[space.role]}
+        </p>
+        <button className="btn secondary" onClick={() => setNewSpace(true)}>
+          <Plus size={18} /> Tạo gia đình mới
+        </button>
+        <div className="stack">
+          <h3>Tham gia bằng mã mời</h3>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void a.run(async () => {
+                await api("/invitations/accept", {
+                  method: "POST",
+                  body: { token: joinToken.trim() },
+                });
+                setJoinToken("");
+                refresh();
+              }, "Đã tham gia gia đình. Chọn kho mới từ menu.");
+            }}
+          >
+            <Field label="Mã mời">
+              <input
+                required
+                value={joinToken}
+                onChange={(e) => setJoinToken(e.target.value)}
+                placeholder="Mã do chủ hộ gửi"
+              />
+            </Field>
+            <button className="btn primary" disabled={a.busy}>
+              Tham gia
+            </button>
+          </form>
+        </div>
+        {space.kind === "household" && (
+          <>
+            <h3>Thành viên</h3>
+            {members.value?.map((m) => (
+              <div className="member-row" key={m.user_id}>
+                <div className="chat-avatar">{m.display_name[0]}</div>
+                <div>
+                  <b>{m.display_name}</b>
+                  <p>
+                    {roleNames[m.role]}
+                    {m.user_id === me.id ? " · Bạn" : ""}
+                  </p>
+                </div>
+                {space.role === "owner" && m.role !== "owner" && (
+                  <>
+                    <select
+                      aria-label={"Vai trò " + m.display_name}
+                      value={m.role}
+                      disabled={a.busy}
+                      onChange={(e) =>
+                        void a.run(async () => {
+                          await api(path + "/members/" + m.user_id, {
+                            method: "PATCH",
+                            body: { role: e.target.value },
+                          });
+                          members.refresh();
+                        })
+                      }
+                    >
+                      <option value="member">Thành viên</option>
+                      <option value="viewer">Chỉ xem</option>
+                    </select>
+                    <button
+                      className="icon-btn danger-text"
+                      aria-label={"Thu hồi " + m.display_name}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            "Thu hồi quyền truy cập của thành viên này?",
+                          )
+                        )
+                          void a.run(async () => {
+                            await api(path + "/members/" + m.user_id, {
+                              method: "DELETE",
+                            });
+                            members.refresh();
+                          });
+                      }}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+            {space.role === "owner" && (
+              <form
+                className="stack"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void a.run(async () => {
+                    const d = await api(path + "/invitations", {
+                      method: "POST",
+                      body: { email: inviteEmail, role: inviteRole },
+                    });
+                    setInvitation(d.token);
+                  }, "Đã tạo mã mời có hiệu lực 7 ngày.");
+                }}
+              >
+                <Field label="Email người được mời">
+                  <input
+                    required
+                    type="email"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                  />
+                </Field>
+                <Field label="Quyền người được mời">
+                  <select
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.target.value)}
+                  >
+                    <option value="member">Thành viên</option>
+                    <option value="viewer">Chỉ xem</option>
+                  </select>
+                </Field>
+                <button className="btn primary" disabled={a.busy}>
+                  Tạo mã mời
+                </button>
+                {invitation && (
+                  <div className="notice">
+                    <div>
+                      <b>Mã dành cho email đã nhập:</b>
+                      <p className="break-word">{invitation}</p>
+                      <small>
+                        Gửi riêng cho đúng người. Mời không tự động gửi email.
+                      </small>
+                      <button
+                        type="button"
+                        className="btn small secondary"
+                        onClick={() =>
+                          navigator.clipboard
+                            .writeText(invitation)
+                            .catch(() => {})
+                        }
+                      >
+                        <Copy size={16} /> Sao chép
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </form>
+            )}
+          </>
+        )}
+      </section>
+      <section className="card settings-section">
+        <SectionTitle
+          title="Khẩu vị của riêng bạn"
+          description="Chọn thích, không thích, cần tránh hoặc dị ứng. Không hiện món chứa nguyên liệu tránh/dị ứng đã khai báo."
+        />
+        {preferences.value?.map((f) => (
+          <div className="row between simple-row" key={f.food_id}>
+            <b>{f.name}</b>
+            <span className="pill neutral">
+              {
+                (
+                  {
+                    like: "Thích",
+                    dislike: "Không thích",
+                    avoid: "Tránh",
+                    allergy: "Dị ứng",
+                  } as Row
+                )[f.preference]
+              }
+            </span>
+            <button
+              className="icon-btn danger-text"
+              aria-label={"Bỏ " + f.name}
+              onClick={() =>
+                void a.run(async () => {
+                  await api(path + "/preferences/foods", {
+                    method: "PUT",
+                    body: { food_id: f.food_id, preference: "none" },
+                  });
+                  preferences.refresh();
+                })
+              }
+            >
+              <Trash2 size={17} />
+            </button>
+          </div>
+        ))}
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void a.run(async () => {
+              await api(path + "/preferences/foods", {
+                method: "PUT",
+                body: { food_id: foodId, preference: foodPref },
+              });
+              preferences.refresh();
+            }, "Đã lưu khẩu vị.");
+          }}
+        >
+          <Field label="Thực phẩm">
+            <select
+              value={foodId}
+              required
+              onChange={(e) => setFoodId(e.target.value)}
+            >
+              <option value="">Chọn thực phẩm</option>
+              {catalog.value?.foods.map((f: Row) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Sở thích">
+            <select
+              value={foodPref}
+              onChange={(e) => setFoodPref(e.target.value)}
+            >
+              <option value="like">Thích</option>
+              <option value="dislike">Không thích</option>
+              <option value="avoid">Cần tránh</option>
+              <option value="allergy">Dị ứng</option>
+            </select>
+          </Field>
+          <button className="btn primary" disabled={a.busy}>
+            Lưu khẩu vị
+          </button>
+        </form>
+      </section>
+      <section className="card settings-section">
+        <SectionTitle
+          title="Sắp xếp trang chủ"
+          description="Kéo để sắp xếp hoặc dùng nút lên/xuống. Ẩn widget không cần."
+        />
+        {widgets.map((w, i) => (
+          <div
+            className="widget-row"
+            key={w.widget_code}
+            draggable
+            onDragStart={() => setDrag(i)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={() => {
+              if (drag !== null) reorder(drag, i);
+              setDrag(null);
+            }}
+          >
+            <GripVertical size={18} />
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={w.visible}
+                onChange={(e) =>
+                  setWidgets((a) =>
+                    a.map((x, j) =>
+                      j === i ? { ...x, visible: e.target.checked } : x,
+                    ),
+                  )
+                }
+              />
+              {widgetNames[w.widget_code]}
+            </label>
+            <button
+              className="icon-btn"
+              disabled={i === 0}
+              aria-label="Di chuyển lên"
+              onClick={() => reorder(i, i - 1)}
+            >
+              <ArrowUp size={16} />
+            </button>
+            <button
+              className="icon-btn"
+              disabled={i === widgets.length - 1}
+              aria-label="Di chuyển xuống"
+              onClick={() => reorder(i, i + 1)}
+            >
+              <ArrowDown size={16} />
+            </button>
+          </div>
+        ))}
+        <div className="button-row">
+          <button
+            className="btn secondary"
+            onClick={() =>
+              setWidgets(
+                Object.keys(widgetNames).map((widget_code) => ({
+                  widget_code,
+                  visible: true,
+                })),
+              )
+            }
+          >
+            Khôi phục
+          </button>
+          <button
+            className="btn primary"
+            disabled={a.busy}
+            onClick={saveWidgets}
+          >
+            Lưu bố cục
+          </button>
+        </div>
+      </section>
+      <section className="card settings-section">
+        <SectionTitle
+          title="Thông báo"
+          description="Tùy chỉnh từng loại thông báo và giờ yên lặng."
+        />
+        {!config.pushEnabled && (
+          <div className="notice">
+            <Info size={18} /> Web Push chưa được cấu hình trên máy chủ này.
+            Không hứa gửi thông báo khi thiết bị không hỗ trợ hoặc chưa cấp
+            quyền.
+          </div>
+        )}
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void a.run(async () => {
+              await api("/me/notification-preferences", {
+                method: "PUT",
+                body: {
+                  kind: notifKind,
+                  in_app_enabled: inapp,
+                  push_enabled: push,
+                  quiet_from: quietFrom || null,
+                  quiet_until: quietUntil || null,
+                },
+              });
+              notification.refresh();
+            }, "Đã lưu tùy chọn thông báo.");
+          }}
+        >
+          <Field label="Loại thông báo">
+            <select
+              value={notifKind}
+              onChange={(e) => setNotifKind(e.target.value)}
+            >
+              {Object.entries(alertNames).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <label className="check-label">
+            <input
+              type="checkbox"
+              checked={inapp}
+              onChange={(e) => setInapp(e.target.checked)}
+            />{" "}
+            Hiện trong ứng dụng
+          </label>
+          <label className="check-label">
+            <input
+              type="checkbox"
+              disabled={!config.pushEnabled}
+              checked={push}
+              onChange={(e) => setPush(e.target.checked)}
+            />{" "}
+            Thông báo đẩy
+          </label>
+          <div className="form-grid">
+            <Field label="Yên lặng từ">
+              <input
+                type="time"
+                value={quietFrom}
+                onChange={(e) => setQuietFrom(e.target.value)}
+              />
+            </Field>
+            <Field label="Đến">
+              <input
+                type="time"
+                value={quietUntil}
+                onChange={(e) => setQuietUntil(e.target.value)}
+              />
+            </Field>
+          </div>
+          <button className="btn primary" disabled={a.busy}>
+            Lưu tùy chọn
+          </button>
+        </form>
+        {config.pushEnabled && (
+          <div className="button-row">
+            <button
+              className="btn secondary"
+              onClick={() =>
+                void a.run(subscribe, "Đã đăng ký thiết bị nhận push.")
+              }
+            >
+              Bật push trên thiết bị
+            </button>
+            <button
+              className="btn secondary"
+              onClick={() =>
+                void a.run(unsubscribe, "Đã ngừng push trên thiết bị.")
+              }
+            >
+              Tắt thiết bị
+            </button>
+          </div>
+        )}
+      </section>
+      {me.role === "admin" && <AdminPanel {...p} />}
+      <section className="card settings-section">
+        <SectionTitle
+          title="Phiên đăng nhập"
+          description={
+            config.demo
+              ? "PostgreSQL mô phỏng xác thực, dữ liệu thử nghiệm tạm thời."
+              : "Dữ liệu được xử lý qua máy chủ riêng; mật khẩu thuộc Supabase Auth."
+          }
+        />
+        <button className="btn secondary" onClick={p.logout}>
+          <LogOut size={18} /> Đăng xuất
+        </button>
+      </section>
+      <div className="full-span">
+        <Result error={a.error} success={a.success} />
+      </div>
+      {newSpace && (
+        <Modal
+          title="Tạo không gian gia đình"
+          onClose={() => setNewSpace(false)}
+        >
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void a.run(async () => {
+                await api("/spaces", {
+                  method: "POST",
+                  body: { kind: "household", name },
+                });
+                setName("");
+                setNewSpace(false);
+                refresh();
+              }, "Đã tạo hộ gia đình. Chọn kho mới trên thanh điều hướng.");
+            }}
+          >
+            <Field label="Tên gia đình">
+              <input
+                required
+                maxLength={120}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Gian bếp nhà mình"
+              />
+            </Field>
+            <Result error={a.error} success={a.success} />
+            <button className="btn primary" disabled={a.busy}>
+              Tạo gia đình
+            </button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+export function Stats(p: PageProps) {
+  const [from, setFrom] = useState(plusDays(today(), -6)),
+    [to, setTo] = useState(today()),
+    [detail, setDetail] = useState(false);
+  const feed = useResource(
+    () => p.api(`/spaces/${p.space.id}/stats?from=${from}&to=${to}`),
+    [p.space.id, from, to],
+  );
+  const data = feed.value;
+  const names: Record<string, string> = {
+    intake: "Nhập kho",
+    purchase: "Mua thực phẩm",
+    cook: "Đã nấu",
+    consume: "Sử dụng",
+    discard: "Loại bỏ",
+    adjust: "Điều chỉnh",
+  };
+  const units = [
+    ...new Set<string>(data?.by_unit.map((r: Row) => r.unit_symbol) ?? []),
+  ];
+  return (
+    <>
+      <section className="card inset">
+        <div className="pills">
+          {[1, 7, 30].map((n) => (
+            <button
+              key={n}
+              className={"chip " + (from === plusDays(to, 1 - n) ? "on" : "")}
+              onClick={() => {
+                setTo(today());
+                setFrom(plusDays(today(), 1 - n));
+              }}
+            >
+              {n === 1 ? "Hôm nay" : n === 7 ? "7 ngày" : "30 ngày"}
+            </button>
+          ))}
+        </div>
+        <div className="form-grid">
+          <Field label="Từ ngày">
+            <input
+              type="date"
+              value={from}
+              max={to}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </Field>
+          <Field label="Đến ngày">
+            <input
+              type="date"
+              min={from}
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </Field>
+        </div>
+      </section>
+      {feed.loading ? (
+        <Loading />
+      ) : !data ? (
+        <ErrorBox error={feed.error} />
+      ) : (
+        <>
+          <SectionTitle
+            title="Tổng quan theo đơn vị"
+            description="Không cộng g, ml và số quả thành một chỉ số."
+          />
+          {units.length ? (
+            <div className="stats-grid">
+              {units.map((unit) => {
+                const rows = data.by_unit.filter(
+                  (r: Row) => r.unit_symbol === unit,
+                );
+                const sum = (field: string) =>
+                  rows.reduce((a: number, r: Row) => a + Number(r[field]), 0);
+                const incoming = sum("quantity_in"),
+                  outgoing = sum("quantity_out"),
+                  discard = rows
+                    .filter((r: Row) => r.kind === "discard")
+                    .reduce(
+                      (a: number, r: Row) => a + Number(r.quantity_out),
+                      0,
+                    ),
+                  max = Math.max(incoming, outgoing, 1);
+                return (
+                  <section className="card inset" key={unit}>
+                    <span className="eyebrow">ĐƠN VỊ {unit}</span>
+                    <h3>
+                      Nhập {number(incoming)} {unit}
+                    </h3>
+                    <div className="bar-track">
+                      <i style={{ width: (incoming / max) * 100 + "%" }} />
+                    </div>
+                    <h3>
+                      Dùng/ra {number(outgoing)} {unit}
+                    </h3>
+                    <div className="bar-track terra">
+                      <i style={{ width: (outgoing / max) * 100 + "%" }} />
+                    </div>
+                    <p className="muted">
+                      Trong đó loại bỏ {number(discard)} {unit}.
+                    </p>
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="card">
+              <Empty
+                title="Chưa có giao dịch trong khoảng ngày"
+                description="Khi nhập hoặc sử dụng thực phẩm, thống kê sẽ xuất hiện."
+              />
+            </div>
+          )}
+          <section className="card inset">
+            <SectionTitle
+              title="Chi phí đã ghi nhận"
+              description="Chỉ tính giao dịch có giá; không ước tính khoản không biết."
+            />
+            {data.costs.length ? (
+              data.costs.map((r: Row, i: number) => (
+                <div className="row between simple-row" key={i}>
+                  <div>
+                    <b>{names[r.kind] ?? r.kind}</b>
+                    <p>{r.unknown_cost_movements} dòng không có giá</p>
+                  </div>
+                  <strong>
+                    {r.known_cost_amount == null
+                      ? "Chưa có giá"
+                      : r.currency === "VND"
+                        ? money(r.known_cost_amount)
+                        : `${number(r.known_cost_amount)} ${r.currency}`}
+                  </strong>
+                </div>
+              ))
+            ) : (
+              <p className="muted">Chưa có chi phí.</p>
+            )}
+          </section>
+          <button className="btn secondary" onClick={() => setDetail(!detail)}>
+            {detail ? "Thu gọn" : "Xem chi tiết lịch sử"}
+          </button>
+          {detail && (
+            <section className="card inset table-wrap">
+              <SectionTitle title="Theo nhóm thực phẩm và đơn vị" />
+              <table>
+                <thead>
+                  <tr>
+                    <th>Nhóm</th>
+                    <th>Giao dịch</th>
+                    <th>Nhập</th>
+                    <th>Ra</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.by_category?.map((r: Row, i: number) => (
+                    <tr key={i}>
+                      <td>{r.category}</td>
+                      <td>{names[r.kind] ?? r.kind}</td>
+                      <td>
+                        {number(r.quantity_in)} {r.unit_symbol}
+                      </td>
+                      <td>
+                        {number(r.quantity_out)} {r.unit_symbol}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+          {detail && (
+            <section className="card inset table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ngày</th>
+                    <th>Giao dịch</th>
+                    <th>Nhập</th>
+                    <th>Ra</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.daily.map((r: Row, i: number) => (
+                    <tr key={i}>
+                      <td>{r.day}</td>
+                      <td>{names[r.kind] ?? r.kind}</td>
+                      <td>
+                        {number(r.quantity_in)} {r.unit_symbol}
+                      </td>
+                      <td>
+                        {number(r.quantity_out)} {r.unit_symbol}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+export function Notifications(p: PageProps & { onClose: () => void }) {
+  const feed = useResource<Row[]>(() => p.api("/notifications"), [p.api]);
+  const a = useAction(feed.refresh);
+  return (
+    <Modal
+      title="Thông báo của bạn"
+      subtitle="Các cảnh báo và lời nhắc theo quyền của tài khoản."
+      onClose={p.onClose}
+    >
+      {feed.loading ? (
+        <Loading />
+      ) : feed.error ? (
+        <ErrorBox error={feed.error} />
+      ) : !feed.value?.length ? (
+        <Empty title="Bạn chưa có thông báo" />
+      ) : (
+        feed.value.map((n) => (
+          <div
+            className={"notification-row " + (!n.read_at ? "unread" : "")}
+            key={n.id}
+          >
+            <Bell size={22} />
+            <div>
+              <b>{n.title}</b>
+              <p>{n.body}</p>
+              <small>{new Date(n.created_at).toLocaleString("vi-VN")}</small>
+            </div>
+            {!n.read_at && (
+              <button
+                className="icon-btn"
+                title="Đã đọc"
+                onClick={() =>
+                  void a.run(() =>
+                    p.api("/notifications/" + n.id, {
+                      method: "PATCH",
+                      body: {},
+                    }),
+                  )
+                }
+              >
+                <Check size={18} />
+              </button>
+            )}
+          </div>
+        ))
+      )}
+      <Result error={a.error} success={a.success} />
+    </Modal>
+  );
+}
