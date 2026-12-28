@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { authErrorMessage } from "./auth-messages";
+import { Auth } from "./auth-v14";
 import { createRoot } from "react-dom/client";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -19,7 +19,9 @@ import {
   ChevronDown,
   WifiOff,
   House,
-  UserRound,
+  Leaf,
+  HeartHandshake,
+  Clock3,
 } from "lucide-react";
 import {
   createApi,
@@ -35,9 +37,6 @@ import {
   Loading,
   ErrorBox,
   Modal,
-  Field,
-  Result,
-  useAction,
   useResource,
   Cover,
   Empty,
@@ -47,10 +46,18 @@ import {
   Qty,
 } from "./ui";
 import { Pantry, IntakeMenu, FoodCover } from "./pantry";
-import { Recipes, MealPlan, Shopping } from "./meals";
-import { Chat, AIChat } from "./chat";
-import { SettingsPage, Stats, Notifications } from "./settings";
+// Defer secondary screens and Socket.IO chat until first use on mobile.
+const Recipes=React.lazy(()=>import("./meals").then(m=>({default:m.Recipes})));
+const MealPlan=React.lazy(()=>import("./meals").then(m=>({default:m.MealPlan})));
+const Shopping=React.lazy(()=>import("./meals").then(m=>({default:m.Shopping})));
+const Chat=React.lazy(()=>import("./chat").then(m=>({default:m.Chat})));
+const AIChat=React.lazy(()=>import("./chat").then(m=>({default:m.AIChat})));
+const SettingsPage=React.lazy(()=>import("./settings").then(m=>({default:m.SettingsPage})));
+const Stats=React.lazy(()=>import("./settings").then(m=>({default:m.Stats})));
+const Notifications=React.lazy(()=>import("./settings").then(m=>({default:m.Notifications})));
 import "./style.css";
+import "./interior-v14.css";
+import "./mobile-v14.css";
 const nav = [
   { id: "home", name: "Trang chủ", icon: Home },
   { id: "pantry", name: "Tủ thực phẩm", icon: Refrigerator },
@@ -71,232 +78,6 @@ export type PageProps = {
   onIntake: () => void;
   token: string;
 };
-function Auth({
-  config,
-  supabase,
-  onToken,
-  recovery,
-  onRecoveryDone,
-}: {
-  config: Config;
-  supabase: SupabaseClient | null;
-  onToken: (token: string) => void;
-  recovery: boolean;
-  onRecoveryDone: () => void;
-}) {
-  const [mode, setMode] = useState(recovery ? "recovery" : "login");
-  const [email, setEmail] = useState(""),
-    [password, setPassword] = useState(""),
-    [name, setName] = useState("");
-  const a = useAction();
-  useEffect(() => {
-    if (recovery) setMode("recovery");
-  }, [recovery]);
-  const action = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await a.run(
-      async () => {
-        if (!supabase) throw Error("Dịch vụ đăng nhập chưa sẵn sàng. Hãy tải lại trang.");
-        if (mode === "login") {
-          const { data, error } = await supabase.auth.signInWithPassword({
-            email,
-            password,
-          });
-          if (error) throw Error(authErrorMessage(error));
-          if (data.session) onToken(data.session.access_token);
-          else throw Error("Chưa nhận được phiên đăng nhập; hãy kiểm tra email xác minh rồi thử lại.");
-        } else if (mode === "signup") {
-          const { error } = await supabase.auth.signUp({
-            email,
-            password,
-            options: {
-              data: { display_name: name },
-              emailRedirectTo: window.location.origin,
-            },
-          });
-          if (error) throw Error(authErrorMessage(error));
-          setMode("login");
-        } else if (mode === "forgot") {
-          const { error } = await supabase.auth.resetPasswordForEmail(email, {
-            redirectTo: window.location.origin,
-          });
-          if (error) throw Error(authErrorMessage(error));
-        } else {
-          const { error } = await supabase.auth.updateUser({ password });
-          if (error) throw Error(authErrorMessage(error));
-          onRecoveryDone();
-        }
-      },
-      mode === "signup"
-        ? "Hãy kiểm tra email xác minh tài khoản."
-        : mode === "forgot"
-          ? "Nếu địa chỉ hợp lệ, email đặt lại mật khẩu đã được yêu cầu."
-          : mode === "recovery"
-            ? "Mật khẩu đã được cập nhật."
-            : "Đã đăng nhập.",
-    );
-  };
-  return (
-    <div className="auth-layout">
-      <aside className="auth-art">
-        <Brand />
-        <div className="auth-copy">
-          <span className="eyebrow">Căn bếp của gia đình</span>
-          <h1>
-            Mỗi bữa cơm,
-            <br /> một chút yêu thương.
-          </h1>
-          <p>
-            Quản lý thực phẩm dễ dàng, lên thực đơn từ chính căn bếp và cùng
-            nhau vun vén tổ ấm.
-          </p>
-        </div>
-        <img src="/foods/meal.webp" alt="Bữa cơm gia đình" />
-      </aside>
-      <main className="auth-content">
-        <div className="auth-card">
-          <Brand />
-          <h1>
-            {config.demo
-              ? "Chào mừng đến Bếp Nhà"
-              : mode === "login"
-                ? "Chào mừng trở lại"
-                : mode === "signup"
-                  ? "Tạo tài khoản"
-                  : mode === "forgot"
-                    ? "Quên mật khẩu?"
-                    : "Mật khẩu mới"}
-          </h1>
-          <p>
-            {config.demo
-              ? "Môi trường thử nghiệm cục bộ. Dữ liệu được ghi vào PostgreSQL WASM và sẽ mất khi khởi động lại. Không dùng tài khoản thật."
-              : "Tổ chức căn bếp của bạn, theo cách nhẹ nhàng hơn."}
-          </p>
-          {config.demo ? (
-            <div className="stack">
-              {config.demoUsers?.map((u) => (
-                <button
-                  key={u.token}
-                  className="btn primary"
-                  onClick={() => onToken(u.token)}
-                >
-                  <UserRound size={18} />
-                  {u.name} · {u.email}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <form className="stack" onSubmit={action}>
-              {mode === "signup" && (
-                <Field label="Tên của bạn">
-                  <input
-                    autoComplete="name"
-                    required
-                    value={name}
-                    maxLength={120}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </Field>
-              )}
-              {mode !== "recovery" && (
-                <Field label="Email">
-                  <input
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </Field>
-              )}
-              {mode !== "forgot" && (
-                <Field
-                  label="Mật khẩu"
-                  hint="Tối thiểu 8 ký tự khi tạo mới hoặc đặt lại."
-                >
-                  <input
-                    type="password"
-                    minLength={mode === "login" ? 1 : 8}
-                    autoComplete={
-                      mode === "login" ? "current-password" : "new-password"
-                    }
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </Field>
-              )}
-              <Result error={a.error} success={a.success} />
-              {(mode === "signup" || mode === "forgot" || a.success) &&
-                ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname) && (
-                <small>
-                  Khi chạy trên máy tính, mở liên kết xác minh hoặc đặt lại mật khẩu trên cùng máy.
-                  Địa chỉ cục bộ không thể mở ứng dụng trên điện thoại; nếu email đã
-                  xác minh thì quay lại máy tính để đăng nhập.
-                </small>
-              )}
-              <button className="btn primary" disabled={a.busy}>
-                {a.busy
-                  ? "Đang xử lý..."
-                  : mode === "login"
-                    ? "Đăng nhập"
-                    : mode === "signup"
-                      ? "Đăng ký"
-                      : mode === "forgot"
-                        ? "Gửi liên kết đặt lại"
-                        : "Lưu mật khẩu"}
-              </button>
-              {mode === "login" ? (
-                <>
-                  <button
-                    type="button"
-                    className="text-btn"
-                    onClick={() => {
-                      a.clear();
-                      setMode("forgot");
-                    }}
-                  >
-                    Quên mật khẩu?
-                  </button>
-                  <p className="center">
-                    Chưa có tài khoản?{" "}
-                    <button
-                      type="button"
-                      className="text-btn"
-                      onClick={() => {
-                        a.clear();
-                        setMode("signup");
-                      }}
-                    >
-                      Đăng ký ngay
-                    </button>
-                  </p>
-                </>
-              ) : (
-                mode !== "recovery" && (
-                  <button
-                    type="button"
-                    className="text-btn"
-                    onClick={() => {
-                      a.clear();
-                      setMode("login");
-                    }}
-                  >
-                    Quay lại đăng nhập
-                  </button>
-                )
-              )}
-            </form>
-          )}
-          <small>
-            Quản lý dữ liệu bằng tài khoản riêng. Bếp Nhà không lưu mật khẩu
-            trong cơ sở dữ liệu nghiệp vụ.
-          </small>
-        </div>
-      </main>
-    </div>
-  );
-}
 function App() {
   const [config, setConfig] = useState<Config | null>(null),
     [configError, setConfigError] = useState(""),
@@ -493,6 +274,7 @@ function Workspace({
               key={id}
               onClick={() => go(id)}
               className={id === page ? "active" : ""}
+              aria-current={id===page?"page":undefined}
             >
               <Icon size={20} strokeWidth={1.9} />
               {name}
@@ -500,7 +282,7 @@ function Workspace({
           ))}
         </nav>
         <div className="side-note">
-          <img src="/foods/greens.webp" alt="Rau xanh" />
+          <img src="/foods/greens.webp" alt="" loading="lazy" decoding="async" />
           <p>
             <b>Nhỏ thôi, nhưng đủ.</b>
             <br />
@@ -580,9 +362,11 @@ function Workspace({
             bộ đệm.
           </div>
         )}
-        <main className="content" key={`${spaceId}:${selected.kind}:${page}:${change}`}>
+        <main className="content" data-view={page} key={`${spaceId}:${selected.kind}:${page}:${change}`}>
           <div className="page-heading">
-            <div>
+            <div className="heading-main">
+              <div className="heading-symbol" aria-hidden="true"><current.icon size={25} strokeWidth={1.8}/></div>
+              <div className="heading-copy">
               <div className="eyebrow">
                 {selected.kind === "household"
                   ? "GIAN BẾP GIA ĐÌNH"
@@ -600,6 +384,7 @@ function Workspace({
                   : current.name}
               </h1>
               <p>{descriptions[page]}</p>
+              </div>
             </div>
             {page === "home" && (
               <span className="today-label">
@@ -613,6 +398,7 @@ function Workspace({
               </span>
             )}
           </div>
+          <React.Suspense fallback={<Loading/>}>
           {page === "home" ? (
             <Dashboard {...props} />
           ) : page === "pantry" ? (
@@ -630,6 +416,7 @@ function Workspace({
           ) : (
             <SettingsPage {...props} logout={logout} />
           )}
+          </React.Suspense>
         </main>
       </div>
       <nav className="mobile-nav">
@@ -639,6 +426,7 @@ function Workspace({
             <button
               key={id}
               className={id === page ? "active" : ""}
+              aria-current={id===page?"page":undefined}
               onClick={() => go(id)}
             >
               <Icon size={22} />
@@ -681,7 +469,7 @@ function Workspace({
         <span>Trợ lý Bếp</span>
       </button>
       {intake && selected.role !== "viewer" && <IntakeMenu key={spaceId} {...props} onClose={() => setIntake(false)} />}
-      {ai && <AIChat key={spaceId} {...props} onClose={() => setAI(false)} />}
+      {ai && <React.Suspense fallback={<Modal title="Trợ lý Bếp Nhà" onClose={()=>setAI(false)}><Loading/></Modal>}><AIChat key={`${me.value.id}:${spaceId}`} {...props} onClose={() => setAI(false)} /></React.Suspense>}
       {more && (
         <Modal title="Tất cả chức năng" onClose={() => setMore(false)}>
           <div className="menu-grid">
@@ -698,6 +486,7 @@ function Workspace({
         </Modal>
       )}
       {notice && (
+        <React.Suspense fallback={<Modal title="Thông báo" onClose={()=>setNotice(false)}><Loading/></Modal>}>
         <Notifications
           {...props}
           onClose={() => {
@@ -705,6 +494,7 @@ function Workspace({
             notifs.refresh();
           }}
         />
+        </React.Suspense>
       )}
     </div>
   );
@@ -743,6 +533,10 @@ function Dashboard(p: PageProps) {
   );
   const items = shopping.items.filter((i: Row) => !i.imported_at);
   const codes = ["today", "expiring", "pantry", "shopping", "stats", "family"];
+  const widgetVisuals:Record<string,{icon:React.ComponentType<any>;label:string}>={
+    today:{icon:ChefHat,label:"THỰC ĐƠN"},expiring:{icon:Clock3,label:"NHẮC VIỆC"},pantry:{icon:Refrigerator,label:"TỦ THỰC PHẨM"},
+    shopping:{icon:ShoppingBag,label:"MUA SẮM"},stats:{icon:Leaf,label:"TIẾT KIỆM"},family:{icon:HeartHandshake,label:"GIA ĐÌNH"},
+  };
   const chosen = me.widgets?.length
     ? me.widgets.filter((w: Row) => w.visible).map((w: Row) => w.widget_code)
     : codes;
@@ -913,8 +707,8 @@ function Dashboard(p: PageProps) {
   return (
     <>
       <section className="hero">
-        <div>
-          <span className="eyebrow">HƯƠNG VỊ TỪ CĂN BẾP</span>
+        <div className="hero-copy">
+          <span className="hero-kicker"><Leaf size={15}/> BỮA CƠM NHÀ, MỖI NGÀY</span>
           <h2>Bữa cơm ngon bắt đầu từ những gì mình có.</h2>
           <p>Cất gọn từng món, dùng đúng lúc và nấu cùng nhau.</p>
           <div className="button-row">
@@ -928,20 +722,22 @@ function Dashboard(p: PageProps) {
             )}
           </div>
         </div>
-        <img src="/foods/meal.webp" alt="Bữa cơm nhà đầy màu sắc" />
+        <div className="hero-photo"><img src="/foods/family-table-v14.webp" srcSet="/foods/family-table-mobile-v14.webp 640w, /foods/family-table-v14.webp 1100w" sizes="(max-width: 599px) 100vw, (max-width: 900px) 50vw, 55vw" alt="Mâm cơm Việt với gà, rau củ và cơm trắng" fetchPriority="high" decoding="async" width={1100} height={619} /><span className="hero-photo-label"><HeartHandshake size={15}/> Hương vị của nhà</span></div>
       </section>
       <div className="widgets">
-        {chosen.map((code: string) => (
-          <section
+        {chosen.filter((code:string)=>widgetVisuals[code]).map((code: string) => {
+          const visual=widgetVisuals[code];
+          return <section
             className={
-              "card widget " +
+              "card widget widget-"+code+" " +
               (code === "today" || code === "expiring" ? "widget-large" : "")
             }
             key={code}
           >
+            <div className="widget-kicker"><span><visual.icon size={17}/></span>{visual.label}</div>
             {widgets[code]}
-          </section>
-        ))}
+          </section>;
+        })}
       </div>
       <p className="muted center">
         <button className="text-btn" onClick={() => onGo("settings")}>

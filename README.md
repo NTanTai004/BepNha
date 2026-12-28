@@ -1,8 +1,16 @@
-# Bếp Nhà 🥬 — v1.3
+# Bếp Nhà 🥬 — v1.4
 
 **Ứng dụng quản lý thực phẩm và gợi ý thực đơn thông minh cho cá nhân, gia đình.**
 
 Một căn bếp chung, nơi người dùng biết đang có gì, món nào phù hợp, hôm nay nấu gì và cần mua gì. Giao diện tiếng Việt, responsive PWA theo thiết kế đã duyệt.
+
+## Bản v1.4: giao diện hình ảnh và trải nghiệm trên điện thoại
+
+- Giao diện xác thực mới (đăng nhập, đăng ký, quên/đặt lại mật khẩu), ảnh bữa cơm Việt tạo riêng, WebP responsive, không tải ảnh bên ngoài.
+- Làm mới cả tám màn hình bên trong; ảnh minh họa đủ 18 thực phẩm danh mục khởi tạo, bộ ảnh không thay thế ảnh riêng của người dùng. Hiệu ứng chuyển trang/hover nhẹ và hỗ trợ giảm chuyển động.
+- Navigation thân thiện ngón tay, chế độ tablet, vùng chạm >=44px cho thao tác chính, ô nhập 16px trên mobile, safe area và bố cục chat ngang/dọc. Kiểm thử trên Chromium ở 320/360/390/414/768/844 CSS px; không phải kiểm thử thiết bị vật lý.
+- Hội thoại AI và khẩu vị riêng mỗi tài khoản, kể cả khi cùng hộ. Kho chung; chỉ khi chọn người cùng ăn mới áp dụng khẩu vị của họ. Không cần migration mới từ v1.3.
+- Kiểm thử mới: `npm run test:mobile`, `npm run test:auth-ui`; xem [ghi chú nâng cấp](docs/V14_UI_MOBILE.md).
 
 ## Bản v1.3: giao diện hội thoại và Gemini tự động
 

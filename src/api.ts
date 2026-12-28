@@ -88,27 +88,20 @@ export const slotNames: Record<string, string> = {
   lunch: "Bữa trưa",
   dinner: "Bữa tối",
 };
-export const imageFor = (name: string) => {
-  const n = name.toLowerCase();
-  return n.includes("trứng sốt")
-    ? "eggtomato"
-    : n.includes("cơm gà")
-      ? "meal"
-      : n.includes("canh")
-        ? "soup"
-        : n.includes("gạo")
-          ? "rice"
-          : n.includes("trứng")
-            ? "egg"
-            : n.includes("cà rốt")
-              ? "carrot"
-              : n.includes("cà chua")
-                ? "tomato"
-                : n.includes("gà")
-                  ? "chicken"
-                  : n.includes("rau")
-                    ? "greens"
-                    : null;
+// Local, curated illustrative photos. Exact catalog/recipe names avoid
+// showing an unrelated ingredient photograph for a custom dish.
+const foodImages:Record<string,string>={
+  "gạo trắng":"rice","gạo":"rice","thịt gà":"chicken","gà":"chicken",
+  "thịt heo":"pork","thịt lợn":"pork","cá":"fish","cà rốt":"carrot",
+  "carrot":"carrot","cà chua":"tomato","rau cải":"greens","cải xanh":"greens",
+  "hành lá":"scallion","hành tây":"onion","tỏi":"garlic","trứng gà":"egg",
+  "trứng":"egg","sữa tươi":"milk","sữa":"milk","dầu ăn":"oil","muối":"salt",
+  "nước mắm":"fishsauce","đường":"sugar","nước":"water","chuối":"banana",
+  "cơm gà rau củ":"meal","canh rau củ":"soup","trứng sốt cà chua":"eggtomato",
+};
+export const imageFor=(name:string)=>{
+  const key=name.normalize("NFC").toLocaleLowerCase("vi").trim().replace(/\s+/g," ");
+  return Object.hasOwn(foodImages,key)?foodImages[key]:null;
 };
 export const fileBase64 = (file: File) =>
   new Promise<string>((resolve, reject) => {

@@ -1,0 +1,72 @@
+/* Mobile/compact tablet usability: retain touch hit areas and prevent iOS focus zoom. */
+@media (max-width:1024px) {
+  /* 16px text prevents the small-field auto-zoom on mobile Safari without
+     disabling pinch zoom in the viewport meta. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  textarea, select {
+    font-size:16px !important;
+  }
+  .topbar .notification-btn,
+  .modal header .icon-btn,
+  .assistant-send,
+  .compose-row .icon-btn,
+  .send-btn {
+    width:44px;
+    min-width:44px;
+    height:44px;
+    min-height:44px;
+    flex-shrink:0;
+  }
+  .assistant-new, .assistant-mode-toggle { min-width:44px; min-height:44px; justify-content:center; }
+  .assistant-filter { min-height:44px; }
+  .compose-row input { min-width:0; }
+  .message-actions button { min-width:44px; min-height:44px; }
+  .chat-header > div:nth-child(2) { min-width:0; overflow-wrap:anywhere; }
+}
+@media(max-width:900px){
+  /* viewport-fit=cover: no controls underneath device notch or home bar. */
+  .topbar {height:calc(63px + env(safe-area-inset-top));padding-top:calc(8px + env(safe-area-inset-top)); padding-left:max(13px,env(safe-area-inset-left));padding-right:max(13px,env(safe-area-inset-right));}
+  .mobile-nav {padding-left:max(5px,env(safe-area-inset-left));padding-right:max(5px,env(safe-area-inset-right));}
+  .fab-add {left:max(14px,env(safe-area-inset-left));}
+  .fab-ai {right:max(14px,env(safe-area-inset-right));}
+  /* The old 112px reserve was shorter than the 49px FAB at bottom=76px. */
+  .content {padding-bottom:calc(144px + env(safe-area-inset-bottom));}
+  .modal:not(.assistant-modal) {max-height:calc(92vh - env(safe-area-inset-top));max-height:calc(92dvh - env(safe-area-inset-top));}
+  .modal-body {min-height:0;overscroll-behavior:contain;}
+}
+@media(max-width:355px) {
+  .mobile-space {min-width:0!important;width:96px!important;}
+  .assistant-toolbar {padding:6px 8px;gap:6px;}
+  .assistant-history select{min-width:68px;}
+  .assistant-prompts {grid-template-columns:minmax(0,1fr);}
+}
+/* Landscape phones have limited height even when their width is tablet-sized.
+   Compact chrome, leave the composer and independently scrolling conversation
+   visible, and keep filters internally scrollable rather than clipping. */
+@media(max-width:1024px) and (max-height:500px) and (orientation:landscape) {
+  .assistant-overlay {padding:0;align-items:stretch;justify-content:center;}
+  .modal.assistant-modal {width:min(100%,780px);height:100vh;height:100dvh;max-height:100%;border:0;border-radius:0;}
+  .assistant-modal > header {padding:3px 12px;}
+  .assistant-modal > header > div::before {width:34px;height:34px;border-radius:11px;font-size:19px;}
+  .assistant-modal > header > div {grid-template-columns:34px 1fr;gap:10px;}
+  .assistant-modal > header h2 {font-size:17px;}
+  .assistant-modal > header p {font-size:10px;margin:0;}
+  .assistant-toolbar {padding:3px 10px;gap:7px;}
+  .assistant-privacy {font-size:10px;padding:4px 12px;}
+  .assistant-thread.ai-messages {padding:6px 12px;gap:12px;}
+  .assistant-compose {padding:4px 10px calc(4px + env(safe-area-inset-bottom));}
+  .assistant-context {margin-bottom:4px;}
+  .assistant-filters {max-height:74px; overflow:auto; margin-bottom:4px;}
+  .assistant-input {padding:3px 7px;}
+  .assistant-input textarea {height:46px;min-height:46px;}
+  .assistant-footer {display:none;}
+}
+/* The family chat header can include two mute actions plus an unread action.
+   Preserve the entire title column on narrow phones, including long names. */
+@media(max-width:540px) {
+  .chat-header {flex-wrap:wrap;gap:8px;}
+  .chat-header > div:nth-child(2) {flex:1 1 calc(100% - 52px);min-width:0;}
+  .chat-header > button {flex:1 1 auto;min-height:44px;}
+  .chat-shell {height:auto;min-height:clamp(460px,calc(100dvh - 220px),720px);}
+  .chat-messages {min-height:190px;max-height:clamp(190px,calc(100dvh - 410px),500px);}
+}

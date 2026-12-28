@@ -32,7 +32,7 @@ export function Cover({
   return (
     <div className={"cover " + className}>
       {pic ? (
-        <img src={`/foods/${pic}.webp`} alt={name} />
+        <img src={`/foods/${pic}.webp`} alt={`Ảnh minh họa ${name}`} loading="lazy" decoding="async" />
       ) : (
         <div className="cover-fallback">
           <Leaf size={38} strokeWidth={1.4} />

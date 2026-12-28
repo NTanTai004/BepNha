@@ -89,6 +89,16 @@ jobs:
         env:
           QA_V11_UI_RESULTS: qa-v11-ui-results.json
           QA_V11_UI_SCREENSHOTS: qa-v11-ui-screens
+      - run: npm run test:mobile
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
+        env:
+          QA_V14_MOBILE_RESULTS: qa-v14-mobile-results.json
+          QA_V14_MOBILE_SCREENSHOTS: qa-v14-mobile-screens
+      - run: npm run test:auth-ui
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
+        env:
+          QA_V14_AUTH_RESULTS: qa-v14-auth-results.json
+          QA_V14_AUTH_SCREENSHOTS: qa-v14-auth-screens
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -98,6 +108,10 @@ jobs:
             qa-ui-screens
             qa-v11-ui-results.json
             qa-v11-ui-screens
+            qa-v14-mobile-results.json
+            qa-v14-mobile-screens
+            qa-v14-auth-results.json
+            qa-v14-auth-screens
           if-no-files-found: warn
           retention-days: 14
 

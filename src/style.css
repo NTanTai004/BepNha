@@ -1822,7 +1822,7 @@ details > summary {
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   :root {
     font-size: 14px;
   }

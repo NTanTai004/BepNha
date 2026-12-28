@@ -10,6 +10,9 @@ import {
   Filter,
   History,
   SlidersHorizontal,
+  Refrigerator,
+  Layers3,
+  Clock3,
 } from "lucide-react";
 import type { PageProps } from "./main";
 import { today, plusDays, dayLabel, number, imageFor, type Row, type Api } from "./api";
@@ -599,10 +602,13 @@ export function FoodCover({food,api,path,className=""}:{food:Row;api:Api;path:st
     if(visible&&fid&&food.has_image)api(path+"/foods/"+fid+"/image").then((x:FoodImage)=>{if(active&&x.mime_type==="image/png")setPic("data:image/png;base64,"+x.data);}).catch(()=>{});
     return ()=>{active=false;};
   },[fid,food.has_image,api,path,visible]);
-  const staticPic=!food.food_space_id&&!food.space_id?imageFor(name):null;
+  // Inventory summary.space_id identifies the pantry, not food ownership.
+  // food_space_id is explicitly null for public catalog foods.
+  const foodScope=Object.hasOwn(food,"food_space_id")?food.food_space_id:food.space_id;
+  const staticPic=foodScope==null?imageFor(name):null;
   return <div ref={outer} className={"cover "+className}>
-    {pic?<img src={pic} alt={name} loading="lazy"/>:
-      staticPic?<img src={"/foods/"+staticPic+".webp"} alt={`Ảnh minh họa ${name}`} loading="lazy"/>:
+    {pic?<img src={pic} alt={name} loading="lazy" decoding="async"/>:
+      staticPic?<img src={"/foods/"+staticPic+".webp"} alt={`Ảnh minh họa ${name}`} loading="lazy" decoding="async"/>:
       <div className="cover-fallback food-category-fallback"><span aria-hidden="true">{categoryIcon[food.category]??"🛒"}</span><small>Minh họa nhóm {food.category??"thực phẩm"}</small></div>}
   </div>;
 }
@@ -660,9 +666,15 @@ export function Pantry(p: PageProps) {
           data.low.some((l: Row) => l.food_id === f.food_id))),
   );
   const selectedFood = summary.find((f) => f.food_id === selected);
+  const dueLots=lots.filter(l=>(l.expiry_date||l.reference_date)&&(l.expiry_date||l.reference_date)<=plusDays(today(),3)).length;
   return (
     <>
-      <div className="toolbar">
+      <div className="inventory-overview" aria-label="Tổng quan tủ thực phẩm">
+        <div className="inventory-stat"><span className="stat-icon"><Refrigerator size={20}/></span><div><strong>{summary.length}</strong><small>Loại thực phẩm</small></div></div>
+        <div className="inventory-stat"><span className="stat-icon"><Layers3 size={20}/></span><div><strong>{lots.length}</strong><small>Lô trong kho</small></div></div>
+        <div className="inventory-stat warm"><span className="stat-icon"><Clock3 size={20}/></span><div><strong>{dueLots}</strong><small>Lô gần/qua mốc</small></div></div>
+      </div>
+      <div className="toolbar pantry-toolbar">
         <div className="searchbox">
           <Search size={19} />
           <input
@@ -734,7 +746,7 @@ export function Pantry(p: PageProps) {
           })}
         </div>
       ) : (
-        <div className="card">
+        <div className="card pantry-empty">
           <Empty
             title={
               summary.length

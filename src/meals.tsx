@@ -15,6 +15,10 @@ import {
   Pencil,
   Info,
   CheckCircle2,
+  Sunrise,
+  Sun,
+  MoonStar,
+  ShoppingBasket,
 } from "lucide-react";
 import type { PageProps } from "./main";
 import {
@@ -85,14 +89,12 @@ export function Recipes(p: PageProps) {
   const recipeCards = (recipes: Row[]) =>
     recipes.map((r) => (
       <article className="card recipe-card" key={r.id}>
-        <Cover name={r.name} />
+        <div className="recipe-cover-wrap">
+          <Cover name={r.name} />
+          <span className={"pill recipe-availability " + availability[r.availability][1]}>{availability[r.availability][0]}</span>
+          <span className="recipe-match"><Sparkles size={13}/>{r.score}% phù hợp</span>
+        </div>
         <div className="recipe-body">
-          <div className="row between">
-            <span className={"pill " + availability[r.availability][1]}>
-              {availability[r.availability][0]}
-            </span>
-            <span className="muted">{r.score}% phù hợp</span>
-          </div>
           <h3>{r.name}</h3>
           <div className="row muted">
             <Clock size={16} /> {r.cook_minutes ?? "—"} phút <Users size={16} />{" "}
@@ -140,7 +142,7 @@ export function Recipes(p: PageProps) {
     <>
       <section className="card recommendation-filter">
         <div className="row between">
-          <div>
+          <div className="recipe-filter-heading">
             <span className="eyebrow">Gợi ý từ kho thực phẩm</span>
             <h2>Hôm nay bạn ưu tiên điều gì?</h2>
           </div>
@@ -904,7 +906,7 @@ export function MealPlan(p: PageProps) {
       ) : (
         <div className={week ? "week-grid" : "day-grid"}>
           {days.map((day) => (
-            <section className="card day-card" key={day}>
+            <section className={"card day-card"+(day===today()?" is-today":"")} key={day}>
               <div className="day-heading">
                 <span className="eyebrow">
                   {new Intl.DateTimeFormat("vi-VN", {
@@ -916,7 +918,7 @@ export function MealPlan(p: PageProps) {
               </div>
               {Object.entries(slotNames).map(([slot, label]) => (
                 <div className="meal-slot" key={slot}>
-                  <h4>{label}</h4>
+                  <h4 className="slot-heading">{slot==="breakfast"?<Sunrise size={17}/>:slot==="lunch"?<Sun size={17}/>:<MoonStar size={17}/>} {label}</h4>
                   {entries
                     .filter((e: Row) => e.meal_on === day && e.slot === slot)
                     .map((e: Row) => (
@@ -1489,7 +1491,7 @@ export function Shopping(p: PageProps) {
           {groups.length ? (
             groups.map((g) => (
               <section className="card shopping-group" key={g}>
-                <h3>{g}</h3>
+                <h3 className="shopping-category-title"><ShoppingBasket size={19}/> {g}</h3>
                 {items
                   .filter((i) => i.category === g)
                   .map((i) => (

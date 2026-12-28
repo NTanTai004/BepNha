@@ -1,6 +1,6 @@
 {
   "name": "bep-nha",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,7 +22,9 @@
     "test:v11": "node tests/v11-integration.mjs && node tests/qa-diet-local.mjs",
     "test:dietary": "node tests/qa-diet-local.mjs",
     "test:gemini:live": "node scripts/gemini-smoke.mjs",
-    "test:e2e:v11": "node tests/v11-browser.mjs"
+    "test:e2e:v11": "node tests/v11-browser.mjs",
+    "test:mobile": "node tests/v14-mobile.mjs",
+    "test:auth-ui": "node tests/v14-auth.mjs"
   },
   "engines": {
     "node": ">=22.18"

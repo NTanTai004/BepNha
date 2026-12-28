@@ -885,7 +885,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       </div>
       <div className="assistant-privacy">
         <ShieldCheck size={15}/>
-        {available?"Dữ liệu thử nghiệm, 18+ · Không nhập thông tin cá nhân. Gemini chỉ nhận câu hỏi và ngữ cảnh tối thiểu; gói miễn phí có thể dùng dữ liệu để cải thiện dịch vụ.":"Trò chuyện riêng tư · Dữ liệu thật không gửi tới Gemini. Trợ lý vẫn kiểm tra nguyên liệu trong kho."}
+        {available?"AI riêng từng tài khoản · Dữ liệu thử nghiệm 18+, không nhập thông tin cá nhân. Gemini chỉ nhận ngữ cảnh tối thiểu; gói miễn phí có thể dùng dữ liệu cải thiện dịch vụ.":"Trò chuyện riêng tư · Hội thoại AI riêng từng tài khoản, kể cả trong cùng hộ. Chỉ kho được chia sẻ; dữ liệu thật không gửi tới Gemini."}
       </div>
       <div className="ai-messages assistant-thread" aria-label="Tin nhắn trợ lý" role="log" aria-live="polite" ref={chatScroll}>
         {convs.error&&<ErrorBox error={convs.error}/>}
