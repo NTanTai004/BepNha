@@ -90,11 +90,13 @@ export function Modal({
   wide?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     box.current?.focus();
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") closeRef.current();
       if (e.key === "Tab") {
         const fields = Array.from(
           box.current?.querySelectorAll<HTMLElement>(
@@ -102,7 +104,7 @@ export function Modal({
           ) ?? [],
         );
         if (fields.length) {
-          if (e.shiftKey && document.activeElement === fields[0]) {
+          if (e.shiftKey && (document.activeElement === fields[0] || document.activeElement === box.current)) {
             e.preventDefault();
             fields.at(-1)?.focus();
           } else if (!e.shiftKey && document.activeElement === fields.at(-1)) {
@@ -120,7 +122,7 @@ export function Modal({
       document.removeEventListener("keydown", handler);
       prev?.focus();
     };
-  }, [onClose]);
+  }, []);
   return (
     <div
       className="modal-overlay"
@@ -180,6 +182,7 @@ export function useResource<T>(get: () => Promise<T>, deps: any[]) {
 }
 export function useAction(onDone?: () => void) {
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   return {
@@ -191,7 +194,8 @@ export function useAction(onDone?: () => void) {
       setSuccess("");
     },
     run: async (fn: () => Promise<any>, message = "Đã lưu thành công.") => {
-      if (busy) return;
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
       setError("");
       setSuccess("");
@@ -204,6 +208,7 @@ export function useAction(onDone?: () => void) {
         setError(e.message ?? "Có lỗi xảy ra.");
         return undefined;
       } finally {
+        busyRef.current = false;
         setBusy(false);
       }
     },

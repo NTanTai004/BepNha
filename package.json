@@ -1,6 +1,6 @@
 {
   "name": "bep-nha",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,6 +15,7 @@
     "predev": "npm run prepare:ocr && npm run prepare:photo",
     "test:http": "node tests/qa-http.mjs",
     "test:realtime": "node tests/qa-realtime.mjs",
+    "test:regression": "node tests/regression-http.mjs",
     "prepare:photo": "node scripts/prepare-photo.mjs"
   },
   "engines": {

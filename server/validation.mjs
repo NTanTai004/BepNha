@@ -38,6 +38,13 @@ export const must = (v, status = 404, msg = "Không tìm thấy dữ liệu.") =
 };
 export function errors(e, req, res, next) {
   if (res.headersSent) return next(e);
+  // Express/body-parser errors must not become 500 or expose the submitted body.
+  if (e.type === "entity.parse.failed" || e.type === "request.size.invalid")
+    return res.status(400).json({ error: { code: "INVALID_JSON", message: "Nội dung JSON không hợp lệ." }, requestId: req.requestId });
+  if (e.type === "entity.too.large")
+    return res.status(413).json({ error: { code: "PAYLOAD_TOO_LARGE", message: "Dữ liệu gửi lên quá lớn." }, requestId: req.requestId });
+  if (e.type === "encoding.unsupported" || e.type === "charset.unsupported")
+    return res.status(415).json({ error: { code: "UNSUPPORTED_ENCODING", message: "Định dạng dữ liệu không hỗ trợ." }, requestId: req.requestId });
   if (e instanceof z.ZodError)
     return res
       .status(422)

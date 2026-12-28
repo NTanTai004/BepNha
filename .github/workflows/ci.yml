@@ -25,6 +25,7 @@ jobs:
       - run: npm run test:db
       - run: node tests/qa-http.mjs
       - run: node tests/qa-realtime.mjs
+      - run: npm run test:regression
 
   concurrency:
     name: PostgreSQL 17 — hai giao dịch đồng thời
@@ -60,3 +61,32 @@ jobs:
             psql "$DATABASE_URL_TEST" -v ON_ERROR_STOP=1 -f "database/$f"
           done
       - run: node database/92_concurrency_test.mjs
+
+  browser:
+    name: Chromium E2E responsive, OCR, barcode, PWA
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
+  native_tls:
+    name: PostgreSQL native TLS, worker and concurrent claims
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix tests/native-runtime
+      - run: npm test --prefix tests/native-runtime

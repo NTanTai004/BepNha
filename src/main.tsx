@@ -670,8 +670,8 @@ function Workspace({
         <Sparkles size={25} />
         <span>Trợ lý Bếp</span>
       </button>
-      {intake && <IntakeMenu {...props} onClose={() => setIntake(false)} />}
-      {ai && <AIChat {...props} onClose={() => setAI(false)} />}
+      {intake && selected.role !== "viewer" && <IntakeMenu key={spaceId} {...props} onClose={() => setIntake(false)} />}
+      {ai && <AIChat key={spaceId} {...props} onClose={() => setAI(false)} />}
       {more && (
         <Modal title="Tất cả chức năng" onClose={() => setMore(false)}>
           <div className="menu-grid">

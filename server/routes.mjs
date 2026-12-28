@@ -17,6 +17,7 @@ import {
   must,
 } from "./validation.mjs";
 import { lookupOpenFoodFacts } from "./barcode-provider.mjs";
+import { isAllowedPushEndpoint, pushRegistrationId } from "./security.mjs";
 import { goals, suggestions } from "./recommendations.mjs";
 const B = z.boolean();
 const role = z.enum(["member", "viewer"]);
@@ -1707,33 +1708,14 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
   router.post(
     "/push-subscriptions",
     self(async (c, r) => {
-      if (!config.vapidPublicKey)
+      if (config.pushConfigured === false || !config.vapidPublicKey)
         throw new HttpError(503, "Push chưa được cấu hình.");
       const b = schema(
         r,
         z.object({
           id: uuid.optional(),
-          endpoint: z
-            .string()
-            .url()
-            .max(2048)
-            .refine((x) => {
-              try {
-                const u = new URL(x);
-                return (
-                  u.protocol === "https:" &&
-                  [
-                    "fcm.googleapis.com",
-                    "updates.push.services.mozilla.com",
-                    "web.push.apple.com",
-                  ].some(
-                    (h) => u.hostname === h || u.hostname.endsWith("." + h),
-                  )
-                );
-              } catch {
-                return false;
-              }
-            }, "Nhà cung cấp push không hỗ trợ"),
+          endpoint: z.string().url().max(2048)
+            .refine(isAllowedPushEndpoint, "Nhà cung cấp push không hỗ trợ"),
           keys: z.object({
             p256dh: z.string().regex(/^[\w-]{20,200}$/),
             auth: z.string().regex(/^[\w-]{16,100}$/),
@@ -1750,11 +1732,16 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
           throw new HttpError(404, "Không tìm thấy đăng ký thiết bị.");
         return current;
       }
-      return one(
-        c,
-        "INSERT INTO push_subscriptions(user_id,endpoint,p256dh,auth_secret) VALUES($1,$2,$3,$4) RETURNING id",
-        [actor(r), b.endpoint, b.keys.p256dh, b.keys.auth],
-      );
+      const registrationId = pushRegistrationId(actor(r), b.endpoint);
+      const created = await one(c,
+        "INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth_secret) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING RETURNING id",
+        [registrationId, actor(r), b.endpoint, b.keys.p256dh, b.keys.auth]);
+      if (created) return created;
+      // Retry after a lost response or reload; only own row can be refreshed.
+      return must(await one(c,
+        "UPDATE push_subscriptions SET enabled=true,endpoint=$3,p256dh=$4,auth_secret=$5,last_seen_at=now() WHERE user_id=$1 AND id=$2 RETURNING id",
+        [actor(r), registrationId, b.endpoint, b.keys.p256dh, b.keys.auth]), 409,
+        "Đăng ký đã xung đột. Hãy tạo lại đăng ký thiết bị.");
     }),
   );
   router.delete(

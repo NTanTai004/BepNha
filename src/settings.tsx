@@ -18,7 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { PageProps } from "./main";
-import { today, plusDays, goals, number, money, type Row } from "./api";
+import { today, plusDays, goals, number, money, ApiError, type Row } from "./api";
 import {
   SectionTitle,
   Field,
@@ -123,16 +123,28 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
       });
       refresh();
     }, "Đã lưu bố cục trang chủ.");
+  // Device registration survives reload/new tab and is isolated by account.
+  // Store only the opaque registration ID, never a push endpoint or auth key.
+  const registrationKey = "bepnha-push-subscription:" + me.id;
+  const storedRegistration = () => {
+    try { return localStorage.getItem(registrationKey) || undefined; }
+    catch { return undefined; }
+  };
+  const rememberRegistration = (id?: string) => {
+    try {
+      if (id) localStorage.setItem(registrationKey, id);
+      else localStorage.removeItem(registrationKey);
+    } catch { /* Browser storage may be unavailable. New API registrations are idempotent. */ }
+  };
   const subscribe = async () => {
     if (!config.vapidPublicKey || !config.pushEnabled)
-      throw Error(
-        "Chưa có cấu hình dịch vụ đẩy. Thông báo trong ứng dụng vẫn khả dụng khi worker chạy.",
-      );
+      throw Error("Chưa có cấu hình dịch vụ đẩy. Thông báo trong ứng dụng vẫn khả dụng khi worker chạy.");
     if (!("serviceWorker" in navigator) || !("PushManager" in window))
-      throw Error(
-        "Thiết bị không hỗ trợ Web Push. Trên iPhone, cài PWA vào màn hình chính nếu cần.",
-      );
-    const registration = await navigator.serviceWorker.ready;
+      throw Error("Thiết bị không hỗ trợ Web Push. Trên iPhone, cài PWA vào màn hình chính nếu cần.");
+    const registration = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<never>((_, reject) => setTimeout(() => reject(Error("Service worker chưa sẵn sàng. Tải lại trang rồi thử lại.")), 10000)),
+    ]);
     const permission = await Notification.requestPermission();
     if (permission !== "granted") throw Error("Chưa cấp quyền nhận thông báo.");
     const urlsafe = config.vapidPublicKey.replace(/-/g, "+").replace(/_/g, "/");
@@ -140,31 +152,49 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
       atob(urlsafe.padEnd(Math.ceil(urlsafe.length / 4) * 4, "=")),
       (c) => c.charCodeAt(0),
     );
-    const existing = await registration.pushManager.getSubscription();
-    const sub =
-      existing ??
-      (await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: bytes,
-      }));
-    const r = await api("/push-subscriptions", {
-      method: "POST",
-      body: {
-        ...sub.toJSON(),
-        id: sessionStorage.getItem("bepnha-push-subscription") || undefined,
-      },
+    const createSubscription = () => registration.pushManager.subscribe({
+      userVisibleOnly: true, applicationServerKey: bytes,
     });
-    sessionStorage.setItem("bepnha-push-subscription", r.id);
-    setPush(true);
+    const existing = await registration.pushManager.getSubscription();
+    let sub = existing ?? await createSubscription();
+    const register = (id?: string) => api("/push-subscriptions", {
+      method: "POST", body: { ...sub.toJSON(), ...(id ? { id } : {}) },
+    });
+    let result;
+    try {
+      // First prefer a previous opaque ID only for an existing browser subscription.
+      result = await register(existing ? storedRegistration() : undefined);
+    } catch (e) {
+      if (!(e instanceof ApiError) || ![404,409].includes(e.status)) throw e;
+      // Stale ID or a subscription created before account-scoped registration.
+      // The explicit enable action authorizes renewing this browser's endpoint;
+      // never transfer a subscription row owned by another account.
+      rememberRegistration();
+      try { result = await register(); }
+      catch (retry) {
+        if (!(retry instanceof ApiError) || retry.status !== 409) throw retry;
+        await sub.unsubscribe();
+        sub = await createSubscription();
+        result = await register();
+      }
+    }
+    rememberRegistration(result.id);
+    // Device registration is distinct from the per-kind preference below.
+    // Do not silently edit the user's notification preference.
   };
   const unsubscribe = async () => {
-    const registration = await navigator.serviceWorker.ready;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window))
+      throw Error("Thiết bị không hỗ trợ Web Push.");
+    const registration = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<never>((_, reject) => setTimeout(() => reject(Error("Service worker chưa sẵn sàng. Tải lại trang rồi thử lại.")), 10000)),
+    ]);
     const sub = await registration.pushManager.getSubscription();
-    const id = sessionStorage.getItem("bepnha-push-subscription");
-    if (id) await api("/push-subscriptions/" + id, { method: "DELETE" });
+    const id = storedRegistration();
+    // Stop the browser device first, even if the server cannot be reached.
     await sub?.unsubscribe();
-    sessionStorage.removeItem("bepnha-push-subscription");
-    setPush(false);
+    if (id) await api("/push-subscriptions/" + id, { method: "DELETE" });
+    rememberRegistration();
   };
   return (
     <div className="settings-grid">
@@ -550,7 +580,7 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
       <section className="card settings-section">
         <SectionTitle
           title="Thông báo"
-          description="Tùy chỉnh từng loại thông báo và giờ yên lặng."
+          description="Tùy chỉnh từng loại thông báo và giờ yên lặng. Đăng ký thiết bị riêng; bật thông báo đẩy cho loại mong muốn rồi lưu."
         />
         {!config.pushEnabled && (
           <div className="notice">
@@ -631,14 +661,16 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
           <div className="button-row">
             <button
               className="btn secondary"
+              disabled={a.busy}
               onClick={() =>
-                void a.run(subscribe, "Đã đăng ký thiết bị nhận push.")
+                void a.run(subscribe, "Đã đăng ký thiết bị. Bật và lưu tùy chọn push cho loại thông báo bạn muốn.")
               }
             >
               Bật push trên thiết bị
             </button>
             <button
               className="btn secondary"
+              disabled={a.busy}
               onClick={() =>
                 void a.run(unsubscribe, "Đã ngừng push trên thiết bị.")
               }

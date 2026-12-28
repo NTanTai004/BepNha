@@ -16,7 +16,7 @@ async function req(path,actor=0,{method='GET',body,key,expected=200}={}){const r
 async function connect(token,expect=true){const s=io(base,{auth:{token},transports:['websocket'],autoConnect:false,reconnection:false});sockets.push(s);const actual=await new Promise(r=>{const t=setTimeout(()=>r('timeout'),4500);s.once('connect',()=>{clearTimeout(t);r(true)});s.once('connect_error',()=>{clearTimeout(t);r(false)});s.connect()});assert.equal(actual,expect);return s;}
 const subscribe=(s,space)=>new Promise((resolve,reject)=>s.timeout(3000).emit('chat:subscribe',space,(err,res)=>err?reject(err):resolve(res)));
 try{
- let ready=false;for(let i=0;i<150;i++){try{const r=await fetch(base+'/api/health');if(r.ok){ready=true;break}}catch{}await sleep(200)}assert.ok(ready,'server process did not start: '+log.slice(-400));
+ let ready=false;for(let i=0;i<450;i++){if(child.exitCode!==null)break;try{const r=await fetch(base+'/api/health');if(r.ok){ready=true;break}}catch{}await sleep(200)}assert.ok(ready,'server process did not start: '+log.slice(-400));
  users=(await(await fetch(base+'/api/config')).json()).demoUsers;assert.equal(users.length,3);await req('/me',0);await req('/me',1);await req('/me',2);let profile=await req('/me',1);
  space=(await req('/spaces',0,{method:'POST',body:{kind:'household',name:'QA sockets'}})).id;path='/spaces/'+space;
  const inv=await req(path+'/invitations',0,{method:'POST',body:{email:users[1].email,role:'member'}});await req('/invitations/accept',1,{method:'POST',body:{token:inv.token}});

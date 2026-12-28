@@ -25,7 +25,7 @@ export function authMiddleware(db, config, localUsers) {
             "Dịch vụ đăng nhập tạm thời không khả dụng.",
           );
         });
-        if (result.status === 401 || result.status === 403)
+        if ([400, 401, 403].includes(result.status))
           throw new HttpError(401, "Phiên đăng nhập hết hạn.", "AUTH_REQUIRED");
         if (!result.ok)
           throw new HttpError(
@@ -34,7 +34,9 @@ export function authMiddleware(db, config, localUsers) {
           );
         auth = await result.json();
       }
-      if (!auth?.id || !auth.email_confirmed_at)
+      if (!auth?.id)
+        throw new HttpError(401, "Phiên đăng nhập hết hạn.", "AUTH_REQUIRED");
+      if (!auth.email_confirmed_at)
         throw new HttpError(
           401,
           "Vui lòng xác minh địa chỉ email.",

@@ -3,7 +3,7 @@ import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';import {readFile} from 'node:fs/promises';import {randomUUID,randomBytes} from 'node:crypto';import {createServer} from 'node:http';import {createServer as tcpServer} from 'node:net';import {resolve,join} from 'node:path';import {fileURLToPath} from 'node:url';import {mkdtemp,rm,chmod} from 'node:fs/promises';import {tmpdir} from 'node:os';import {execFileSync} from 'node:child_process';import assert from 'node:assert/strict';
 import {liveDb} from '../../server/db.mjs';
 import {createApp} from '../../server/app.mjs';
-import {generateReminders} from '../../server/worker.mjs';
+import {generateReminders,claimPushDelivery} from '../../server/worker.mjs';
 const repo=fileURLToPath(new URL('../../',import.meta.url));const temp=await mkdtemp(join(tmpdir(),'bep-nha-tls-test-'));const cert=join(temp,'server.crt'),key=join(temp,'server.key');
 execFileSync('openssl',['req','-new','-x509','-nodes','-newkey','rsa:2048','-days','2','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore'});await chmod(key,0o600);
 const s=tcpServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const port=s.address().port;await new Promise(r=>s.close(r));
@@ -29,7 +29,7 @@ try{
  assert.equal(security.tls,true);assert.equal(security.inherited,true);assert.equal(security.can_update,false);assert.equal(security.raw_chat,false);console.log('PASS NATIVE-DRV-01 pg.Pool actual native TLS + least privilege role');
  authServer=await start((req,res)=>{if(req.url!=='/auth/v1/user'){res.writeHead(404).end();return;}const u=users.find(x=>'Bearer '+x.token===req.headers.authorization);if(!u){res.writeHead(401).end();return;}res.setHeader('Content-Type','application/json');res.end(JSON.stringify(u));});
  const authUrl='http://127.0.0.1:'+authServer.address().port;
- const mk=async()=>start(createApp({db,config:{supabaseUrl:authUrl,anonKey:'local-test-publishable-placeholder',development:true},notify:()=>{}}));
+ const mk=async()=>start(createApp({db,config:{supabaseUrl:authUrl,anonKey:'sb_publishable_local_fixture',development:true,vapidPublicKey:'fixture-not-used-for-delivery'},notify:()=>{}}));
  appServer=await mk();let base='http://127.0.0.1:'+appServer.address().port;
  const req=async(path,{user=users[0],method='GET',body,key,status=200}={})=>{const resp=await fetch(base+'/api/v1'+path,{method,headers:{Authorization:'Bearer '+user.token,...body?{'Content-Type':'application/json'}:{},...key?{'Idempotency-Key':key}:{}},...(body?{body:JSON.stringify(body)}:{})});const data=await resp.json();assert.equal(resp.status,status,JSON.stringify(data));return data;};
  await req('/me',{user:{token:'bad'},status:401});await req('/me');console.log('PASS NATIVE-DRV-02 real HTTP auth gate calls synthetic Auth verification endpoint, invalid rejected');
@@ -44,5 +44,12 @@ try{
  const w=await workerDb.tx(async c=>(await c.query("SELECT current_user AS role,(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls,pg_has_role(current_user,'bep_nha_worker','USAGE') AS inherited,has_function_privilege(current_user,'bep_nha.confirm_intake(uuid,uuid,uuid,integer,boolean)','EXECUTE') AS can_confirm,has_table_privilege(current_user,'bep_nha.chat_messages','SELECT') AS raw_chat")).rows[0]);assert.equal(w.tls,true);assert.equal(w.inherited,true);assert.equal(w.can_confirm,false);assert.equal(w.raw_chat,false);console.log('PASS NATIVE-DRV-06 worker starts via verified TLS with distinct restricted role');
  await generateReminders(workerDb);await generateReminders(workerDb);
  const alerts=await req('/notifications');const rows=Array.isArray(alerts)?alerts:(alerts.notifications??[]);assert.equal(rows.filter(n=>n.kind==='expiry').length,1);console.log('PASS NATIVE-DRV-07 worker writes real native reminder, repeat deduplicates');
- console.log('NATIVE TLS RUNTIME 7/7 PASS (disposable only, synthetic Auth endpoint, not Supabase Auth or cloud connection).');
+ await req('/me/notification-preferences',{method:'PUT',body:{kind:'low_stock',in_app_enabled:true,push_enabled:true}});
+ const sub=await req('/push-subscriptions',{method:'POST',body:{endpoint:'https://fcm.googleapis.com/fcm/send/native-fixture',keys:{p256dh:'A'.repeat(87),auth:'B'.repeat(22)}}});
+ const owner=await req('/me');
+ const n=await workerDb.tx(async c=>(await c.query("INSERT INTO notifications(user_id,space_id,kind,dedupe_key,title,body,push_state) VALUES($1,$2,'low_stock','native-claim-fixture','Test','Test','pending') RETURNING id",[owner.id,space.id])).rows[0].id);
+ await workerDb.tx(c=>c.query("INSERT INTO push_deliveries(notification_id,subscription_id,user_id) VALUES($1,$2,$3)",[n,sub.id,owner.id]));
+ const claims=await Promise.all([claimPushDelivery(workerDb,n,sub.id),claimPushDelivery(workerDb,n,sub.id)]);
+ assert.equal(claims.filter(Boolean).length,1);assert.equal(claims.find(Boolean).attempt_count,1);console.log('PASS NATIVE-DRV-08 two concurrent real pg.Pool worker claims acquire just one attempt; no push sent');
+ console.log('NATIVE TLS RUNTIME 8/8 PASS (disposable only, synthetic Auth endpoint, not Supabase Auth or cloud connection).');
 }catch(e){console.log('FAIL',String(e.message).slice(0,500));process.exitCode=1;}finally{if(appServer)await new Promise(r=>appServer.close(r));if(authServer)await new Promise(r=>authServer.close(r));if(db)await db.close();if(workerDb)await workerDb.close();if(admin)await admin.end();if(started)await cluster.stop();await rm(temp,{recursive:true,force:true});}

@@ -1,5 +1,6 @@
 import webpush from "web-push";
 import { all } from "./db.mjs";
+import { isAllowedPushEndpoint, isVapidPublicKey } from "./security.mjs";
 export async function generateReminders(db) {
   return db.tx(async (c) => {
     const result =
@@ -32,19 +33,30 @@ export async function enqueueChatNotification(db, space, room, message) {
     ),
   );
 }
+// Atomic claim: simultaneous workers must not both send the same push. An
+// interrupted attempt may be retried after the lease expires; delivery is at-least-once.
+export async function claimPushDelivery(db, notification, subscription) {
+  return db.tx(async c => (await c.query(
+    "UPDATE push_deliveries d SET attempt_count=d.attempt_count+1,last_attempt_at=now() FROM push_subscriptions s WHERE s.id=d.subscription_id AND s.enabled AND d.notification_id=$1 AND d.subscription_id=$2 AND d.status IN ('pending','failed') AND d.attempt_count<3 AND (d.last_attempt_at IS NULL OR d.last_attempt_at<now()-interval '5 minutes') AND may_deliver_notification(d.notification_id,d.subscription_id) RETURNING d.attempt_count,s.endpoint,s.p256dh,s.auth_secret",
+    [notification,subscription])).rows[0] ?? null);
+}
+/** Optional Web Push must not prevent the API or in-app reminder worker starting. */
+export function configureVapid(config) {
+  if (!config.vapidPublicKey && !config.vapidPrivateKey && !config.vapidSubject) return false;
+  try {
+    if (!isVapidPublicKey(config.vapidPublicKey)) throw Error("Invalid public key");
+    webpush.setVapidDetails(config.vapidSubject, config.vapidPublicKey, config.vapidPrivateKey);
+    return true;
+  } catch {
+    console.warn("Web Push configuration invalid; only in-app notifications enabled.");
+    return false;
+  }
+}
 export function startWorker(db, config) {
-  let running = false;
-  const push = Boolean(
-    config.vapidPublicKey && config.vapidPrivateKey && config.vapidSubject,
-  );
-  if (push)
-    webpush.setVapidDetails(
-      config.vapidSubject,
-      config.vapidPublicKey,
-      config.vapidPrivateKey,
-    );
+  let running = false, stopped = false;
+  const push = config.pushConfigured ?? configureVapid(config);
   async function run() {
-    if (running) return;
+    if (stopped || running) return;
     running = true;
     try {
       await generateReminders(db);
@@ -55,34 +67,33 @@ export function startWorker(db, config) {
           );
           return all(
             c,
-            `SELECT d.notification_id,d.subscription_id,s.endpoint,s.p256dh,s.auth_secret FROM push_deliveries d JOIN push_subscriptions s ON s.id=d.subscription_id WHERE d.status IN ('pending','failed') AND d.attempt_count<3 AND (d.last_attempt_at IS NULL OR d.last_attempt_at<now()-interval '5 minutes') AND may_deliver_notification(d.notification_id,d.subscription_id) LIMIT 20`,
+            `SELECT d.notification_id,d.subscription_id FROM push_deliveries d JOIN push_subscriptions s ON s.id=d.subscription_id WHERE d.status IN ('pending','failed') AND d.attempt_count<3 AND (d.last_attempt_at IS NULL OR d.last_attempt_at<now()-interval '5 minutes') AND may_deliver_notification(d.notification_id,d.subscription_id) LIMIT 20`,
           );
         });
         for (const j of jobs) {
-          const allowed = await db.tx(
-            async (c) =>
-              (
-                await c.query(
-                  "SELECT may_deliver_notification($1,$2) AS allowed",
-                  [j.notification_id, j.subscription_id],
-                )
-              ).rows[0]?.allowed,
-          );
-          if (!allowed) continue;
+          if (stopped) break;
+          const claimed = await claimPushDelivery(db, j.notification_id, j.subscription_id);
+          if (!claimed) continue;
+          const attempt = claimed.attempt_count;
+          // Recheck destination even if an older client inserted the subscription.
+          if (!isAllowedPushEndpoint(claimed.endpoint)) {
+            await db.tx(c => c.query("UPDATE push_deliveries SET status='suppressed' WHERE notification_id=$1 AND subscription_id=$2 AND attempt_count=$3", [j.notification_id,j.subscription_id,attempt]));
+            continue;
+          }
           let sent = false,
             disabled = false;
           try {
             await webpush.sendNotification(
               {
-                endpoint: j.endpoint,
-                keys: { p256dh: j.p256dh, auth: j.auth_secret },
+                endpoint: claimed.endpoint,
+                keys: { p256dh: claimed.p256dh, auth: claimed.auth_secret },
               },
               JSON.stringify({
                 title: "Bếp Nhà có thông báo mới",
                 body: "Mở Bếp Nhà để xem thông tin.",
                 url: "/",
               }),
-              { TTL: 120 },
+              { TTL: 120, timeout: 15000 },
             );
             sent = true;
           } catch (e) {
@@ -90,11 +101,12 @@ export function startWorker(db, config) {
           }
           await db.tx(async (c) => {
             await c.query(
-              "UPDATE push_deliveries SET status=$3,attempt_count=attempt_count+1,last_attempt_at=now(),sent_at=CASE WHEN $3='sent' THEN now() ELSE NULL END WHERE notification_id=$1 AND subscription_id=$2",
+              "UPDATE push_deliveries SET status=$3,sent_at=CASE WHEN $3='sent' THEN now() ELSE NULL END WHERE notification_id=$1 AND subscription_id=$2 AND attempt_count=$4",
               [
                 j.notification_id,
                 j.subscription_id,
                 sent ? "sent" : disabled ? "suppressed" : "failed",
+                attempt,
               ],
             );
             if (disabled)
@@ -113,6 +125,6 @@ export function startWorker(db, config) {
   }
   const timer = setInterval(run, 60000);
   timer.unref();
-  setTimeout(run, 3000).unref();
-  return () => clearInterval(timer);
+  const startup = setTimeout(run, 3000); startup.unref();
+  return () => { stopped = true; clearInterval(timer); clearTimeout(startup); };
 }

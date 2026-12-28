@@ -89,7 +89,10 @@ nodetests/qa-http.mjs          # HTTP thực với SQL PGlite cô lập
 nodetests/qa-realtime.mjs      # Socket.IO thực + auth test cô lập
 npm run build                  # TypeScript + production bundle
 npm run test:e2e               # Chromium/Playwright, xem yêu cầu trong báo cáo
+npm run test:regression        # lỗi đã sửa: config key, JSON, Auth, push, worker
 ```
+
+Bản vá v1.0.1: kiểm tra khóa Auth công khai trước khi khởi động, phản hồi JSON/401/413 rõ ràng, đăng ký push idempotent, khóa nhận công việc push đồng thời, giữ focus modal và cô lập trạng thái AI/nhập kho; không đổi schema.
 
 [Ma trận nghiệm thu](docs/REVIEW_AND_ACCEPTANCE.md) và [báo cáo kiểm thử](docs/TEST_REPORT.md) ghi chi tiết kết quả thực tế, bằng chứng và các ca chưa chạy. **Kết nối trực tiếp đã được xác minh** qua [GitHub Actions Cloud smoke](https://github.com/NTanTai004/BepNha/actions/runs/52211490884): 10 PASS, 0 FAIL, 3 SKIP cho Auth/driver; Express non-demo trả `status=ok, database=supabase` qua pool PostgreSQL thật. Login/secret CI tạm đã thu hồi. Đây là kiểm tra kết nối chỉ đọc trên CI, không phải triển khai production, cũng không chứng minh toàn bộ luồng đăng nhập và nghiệp vụ Cloud. Xem [bằng chứng](docs/evidence/cloud_ci_runtime.md).
 

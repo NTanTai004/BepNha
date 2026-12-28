@@ -8,9 +8,12 @@ import { authMiddleware } from "./auth.mjs";
 import { routes } from "./routes.mjs";
 import { makeStorage } from "./storage.mjs";
 import { errors, HttpError } from "./validation.mjs";
+import { assertPublicAuthConfig, isVapidPublicKey } from "./security.mjs";
 export function createApp({ db, config, localUsers, notify }) {
   if (localUsers && db.mode !== "local-test")
     throw Error("Test auth is forbidden with any live database");
+  if (!localUsers && (config.supabaseUrl || config.anonKey || db.mode === "supabase"))
+    assertPublicAuthConfig(config);
   const app = express();
   app.disable("x-powered-by");
   const origin = config.supabaseUrl ? new URL(config.supabaseUrl).origin : null;
@@ -65,18 +68,14 @@ export function createApp({ db, config, localUsers, notify }) {
   app.use(express.json({ limit: "6mb" }));
   app.get("/api/config", (r, res) =>
     res.json({
-      supabaseUrl: config.supabaseUrl ?? null,
-      anonKey: config.anonKey ?? null,
+      supabaseUrl: localUsers ? null : config.supabaseUrl ?? null,
+      anonKey: localUsers ? null : config.anonKey ?? null,
       demo: Boolean(localUsers),
       dataSource: db.mode,
       geminiEnabled: Boolean(config.geminiKey),
-      pushEnabled: Boolean(
-        config.vapidPublicKey &&
-          config.vapidPrivateKey &&
-          config.vapidSubject &&
-          config.workerEnabled,
-      ),
-      vapidPublicKey: config.vapidPublicKey ?? null,
+      pushEnabled: Boolean(config.pushConfigured && config.workerEnabled),
+      vapidPublicKey: config.pushConfigured && isVapidPublicKey(config.vapidPublicKey)
+        ? config.vapidPublicKey : null,
       attachmentEnabled: Boolean(makeStorage(config)),
       ...(localUsers
         ? {

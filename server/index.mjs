@@ -4,9 +4,10 @@ import { Server } from "socket.io";
 import { getConfig } from "./config.mjs";
 import { createApp } from "./app.mjs";
 import { localDb, liveDb, one } from "./db.mjs";
-import { startWorker, enqueueChatNotification } from "./worker.mjs";
+import { startWorker, enqueueChatNotification, configureVapid } from "./worker.mjs";
 import { authMiddleware } from "./auth.mjs";
 import { uuid } from "./validation.mjs";
+import { assertPublicAuthConfig } from "./security.mjs";
 const config = getConfig();
 const demo =
   process.env.BEPNHA_LOCAL_DEMO === "1" || process.env.LOCAL_TEST_MODE === "1";
@@ -39,8 +40,7 @@ if (demo) {
   db = await localDb({ authUsers: localUsers });
   workerDb = { tx: (fn) => db.tx(fn, "bep_nha_worker") };
 } else {
-  if (!config.supabaseUrl || !config.anonKey)
-    throw Error("SUPABASE_URL and SUPABASE_ANON_KEY are required");
+  assertPublicAuthConfig(config);
   try {
     db = await liveDb(config.databaseUrl, config.setRole);
   } catch (e) {
@@ -61,6 +61,7 @@ if (demo) {
     }
 }
 config.workerEnabled = Boolean(workerDb);
+config.pushConfigured = Boolean(workerDb) && configureVapid(config);
 let io;
 const auth = authMiddleware(db, config, localUsers);
 const authenticate = (socket) =>
