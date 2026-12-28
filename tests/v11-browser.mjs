@@ -76,7 +76,7 @@ try{
   await btn('Xác nhận nhập kho',dialog()).click();await dialog().waitFor({state:'hidden',timeout:20000});
   const nextCatalog=await api(scope+'/catalog');const custom=nextCatalog.foods.find(f=>f.name==='QA Bột thử');assert.ok(custom);assert.equal(nextCatalog.foods.length,catalog.foods.length+1);assert.equal(custom.has_image,true);
   const stock=(await api(scope+'/inventory')).summary.find(x=>x.food_id===custom.id);assert.equal(Number(stock.total_qty),100);
-  await nav('Tủ thực phẩm');const card=page.locator('.food-card').filter({hasText:'QA Bột thử'});await card.waitFor();
+  await nav('Tủ thực phẩm');await page.getByRole('textbox',{name:'Tìm thực phẩm'}).fill('QA Bột thử');const card=page.locator('.food-card').filter({hasText:'QA Bột thử'});await card.waitFor();
   const img=card.getByAltText('QA Bột thử',{exact:true});
   await page.waitForFunction(()=>Array.from(document.querySelectorAll('.food-card img')).some(x=>x.alt==='QA Bột thử'&&x.src.startsWith('data:image/png;base64:')));
   assert.ok((await img.getAttribute('src')).startsWith('data:image/png;base64:'));

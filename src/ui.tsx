@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
   CheckCircle2,
   CircleAlert,
@@ -236,11 +236,26 @@ export function Field({
   children: ReactNode;
   hint?: string;
 }) {
+  // Native controls inside a wrapping label would otherwise include all option
+  // text and hints in their computed accessible name. Keep the short label as
+  // the name and the hint as a separate accessible description.
+  const hintId = useId();
+  let control = children;
+  if (isValidElement(children) && typeof children.type === "string" &&
+      ["input", "select", "textarea"].includes(children.type)) {
+    const element = children as ReactElement<{
+      "aria-label"?: string; "aria-labelledby"?: string; "aria-describedby"?: string;
+    }>;
+    control = cloneElement(element, {
+      ...(!element.props["aria-label"] && !element.props["aria-labelledby"] ? {"aria-label": label} : {}),
+      ...(hint ? {"aria-describedby": [element.props["aria-describedby"], hintId].filter(Boolean).join(" ")} : {}),
+    });
+  }
   return (
     <label className="field">
       <span>{label}</span>
-      {children}
-      {hint && <small>{hint}</small>}
+      {control}
+      {hint && <small id={hintId}>{hint}</small>}
     </label>
   );
 }
