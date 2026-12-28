@@ -1,5 +1,5 @@
-# Manual smoke only. Requires operator-approved encrypted repository secrets;
-# never runs for pull requests or pushes. No credentials are in this repository.
+# Manual smoke only. Requires operator-approved encrypted temporary repository secrets.
+# Never runs for pull requests or pushes. No credentials are in this repository.
 name: Supabase Cloud smoke (thủ công)
 on:
   workflow_dispatch:
@@ -8,13 +8,9 @@ permissions:
   contents: read
 jobs:
   smoke:
-    name: Thử kết nối PostgreSQL và Supabase Auth
+    name: Thử kết nối PostgreSQL, Supabase Auth và API
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,4 +19,34 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Smoke chỉ đọc (không gửi email, không tạo tài khoản)
+        env:
+          DATABASE_URL: ${{ secrets.BEPNHA_CI_DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.BEPNHA_CI_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.BEPNHA_CI_SUPABASE_ANON_KEY }}
         run: node tests/cloud-runtime-smoke.mjs
+      - name: Kết nối SQL thật qua API Express (loopback)
+        env:
+          DATABASE_URL: ${{ secrets.BEPNHA_CI_DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.BEPNHA_CI_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.BEPNHA_CI_SUPABASE_ANON_KEY }}
+          HOST: 127.0.0.1
+          PORT: '3000'
+          NODE_ENV: production
+          BEPNHA_LOCAL_DEMO: '0'
+          LOCAL_TEST_MODE: '0'
+        run: |
+          node server/index.mjs > /tmp/bepnha-app-cloud.log 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$app_pid" 2>/dev/null; then
+              echo "FAIL: Express process exited before health check"
+              exit 1
+            fi
+            if node -e 'fetch("http://127.0.0.1:3000/api/health",{signal:AbortSignal.timeout(2000)}).then(async r=>{if(!r.ok)throw Error();const j=await r.json();if(j.status!=="ok"||j.database!=="supabase")throw Error();console.log("PASS Express /api/health: status=ok database=supabase")}).catch(()=>process.exit(1))'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "FAIL: Express Cloud health endpoint did not become ready"
+          exit 1
