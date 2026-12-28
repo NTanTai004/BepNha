@@ -52,6 +52,16 @@ const shot=async(page,name)=>{
 };
 const checkGeometry=async(page)=>{
   await page.locator(".auth-v14").waitFor();
+  // A <picture> source switch is asynchronous after setViewportSize().
+  // Do not decode the previous image and sample the new image before it has
+  // loaded: wait for the correct candidate, then verify its decoded pixels.
+  const expected=await page.evaluate(()=>matchMedia("(max-width: 760px)").matches
+    ? "/foods/auth-kitchen-mobile.webp" : "/foods/auth-kitchen.webp");
+  await page.waitForFunction(path=>{
+    const img=document.querySelector(".auth-v14-hero-photo img");
+    return img instanceof HTMLImageElement && new URL(img.currentSrc||img.src,location.href).pathname===path &&
+      img.complete && img.naturalWidth>0;
+  },expected,{timeout:15000});
   await page.locator(".auth-v14-hero-photo img").evaluate(img=>img.decode());
   const result=await page.evaluate(()=>({
     overflow:document.documentElement.scrollWidth-innerWidth,
@@ -61,7 +71,7 @@ const checkGeometry=async(page)=>{
     minField:[...document.querySelectorAll(".auth-v14-input")].every(e=>e.getBoundingClientRect().height>=44),
   }));
   assert.ok(result.overflow<=2,JSON.stringify(result));
-  assert.ok(result.imgWidth>0, "Hero photo failed to decode");
+  assert.ok(result.imgWidth>0 && new URL(result.source).pathname===expected, "Hero photo failed to decode expected responsive source: "+JSON.stringify({expected,...result}));
   assert.ok(result.formWidth<=await page.evaluate(()=>innerWidth));
   assert.ok(result.minField,"Auth input narrower than 44px touch target");
   return result;
