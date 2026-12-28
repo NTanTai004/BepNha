@@ -830,8 +830,8 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     sending.current=true;
     const question=text.trim();
     pendingBaseline.current=new Set(visible.map(m=>m.id));pendingKey.current="";
-    setPending(question);setFiltersOpen(false);
-    await a.run(async()=>{
+    setPending(question);setText("");setFiltersOpen(false);
+    const sent=await a.run(async()=>{
       const cid=conv||(await create(question));
       const body={
         content:question,goal,servings,maxMinutes:maxMinutes?Number(maxMinutes):undefined,
@@ -844,8 +844,9 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       await api(path+"/ai-conversations/"+cid+"/messages",{method:"POST",key:key.current,body});
       setText("");setTurnGroups([]);setTurnFoods([]);
       key.current=crypto.randomUUID();sentSignature.current="";
-      messages.refresh();
+      messages.refresh();return true;
     },"");
+    if(!sent)setText(question);
     sending.current=false;setPending(null);composer.current?.focus();
   };
   const toggleMode=()=>{
