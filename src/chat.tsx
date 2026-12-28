@@ -780,9 +780,13 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
   const key = useRef(crypto.randomUUID());
   const sentSignature = useRef("");
   const sending = useRef(false);
+  const pendingBaseline=useRef(new Set<string>());
+  const pendingKey=useRef("");
   const messages = useResource<{id:string;rows:Row[]}>(
     async()=>({id:conv,rows:conv?await api(path+"/ai-conversations/"+conv+"/messages"):[]}),[path,conv]);
   const visible=messages.value?.id===conv ? messages.value.rows : [];
+  const storedPending=Boolean(pending&&visible.some(m=>m.role==="user"&&m.content===pending&&!pendingBaseline.current.has(m.id)));
+  const answeredPending=Boolean(pending&&pendingKey.current&&visible.some(m=>m.role==="assistant"&&m.structured_result?.reply_to_request===pendingKey.current));
   const chatScroll=useRef<HTMLDivElement>(null);
   const composer=useRef<HTMLTextAreaElement>(null);
   useEffect(()=>{if(dietCatalog.value&&text) setTurnFoods(parseExactFoodRestrictions(text,dietCatalog.value.foods??[]));},[dietCatalog.value]);
@@ -818,6 +822,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     if(sending.current||a.busy||!text.trim())return;
     sending.current=true;
     const question=text.trim();
+    pendingBaseline.current=new Set(visible.map(m=>m.id));pendingKey.current="";
     setPending(question);setFiltersOpen(false);
     await a.run(async()=>{
       const cid=conv||(await create(question));
@@ -828,7 +833,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       };
       const signature=JSON.stringify([cid,body]);
       if(sentSignature.current!==signature)key.current=crypto.randomUUID();
-      sentSignature.current=signature;
+      sentSignature.current=signature;pendingKey.current=key.current;
       await api(path+"/ai-conversations/"+cid+"/messages",{method:"POST",key:key.current,body});
       setText("");setTurnGroups([]);setTurnFoods([]);
       key.current=crypto.randomUUID();sentSignature.current="";
@@ -906,7 +911,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
             </div>;
           })}</>
         )}
-        {pending&&<><div className="message-row assistant-message own"><div className="message-wrap"><span className="message-meta">Bạn</span><div className="bubble"><p>{pending}</p></div></div></div>
+        {pending&&!answeredPending&&<>{!storedPending&&<div className="message-row assistant-message own"><div className="message-wrap"><span className="message-meta">Bạn</span><div className="bubble"><p>{pending}</p></div></div></div>}
           <div className="assistant-typing" role="status"><div className="assistant-avatar"><Sparkles size={17}/></div><span className="assistant-dots"><i/><i/><i/></span><span>{auto?"Gemini đang suy nghĩ…":"Đang kiểm tra kho…"}</span></div></>}
       </div>
       <div className="assistant-compose">
