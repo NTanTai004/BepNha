@@ -107,7 +107,7 @@ npm run test:e2e
 npm run test:e2e:v11
 ```
 
-[Ma trận nghiệm thu v1.1](docs/V11_ACCEPTANCE.md) ghi các ca toàn bộ chức năng và cách phân biệt kiểm thử tự động với thực tế. [Tái hiện lỗi gốc](docs/evidence/v11_baseline_repro.md) ghi bằng chứng v1.0.1 trả 422 UUID không hợp lệ; việc tạo kho khác ID không đáp ứng yêu cầu chuyển đổi.
+[Báo cáo kiểm thử v1.1](docs/V11_TEST_REPORT.md) và [bằng chứng CI](docs/evidence/v11_ci_results.md). [Ma trận nghiệm thu v1.1](docs/V11_ACCEPTANCE.md) ghi các ca toàn bộ chức năng và cách phân biệt kiểm thử tự động với thực tế. [Tái hiện lỗi gốc](docs/evidence/v11_baseline_repro.md) ghi bằng chứng v1.0.1 trả 422 UUID không hợp lệ; việc tạo kho khác ID không đáp ứng yêu cầu chuyển đổi.
 
 Tài liệu lịch sử: [báo cáo v1.0.1](docs/REGRESSION_REPORT.md), [báo cáo v1.0](docs/TEST_REPORT.md), [checklist cũ](docs/MANUAL_TEST_CHECKLIST.md), [Cloud smoke v1.0 đã xác minh](docs/evidence/cloud_ci_runtime.md). Không dùng kết quả cũ để khẳng định dịch vụ thật v1.1 đã được nghiệm thu.
 

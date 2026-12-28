@@ -8,6 +8,8 @@
 - App v1.1 cần cả 07–10 trước khi chạy non-demo; nếu thiếu, startup báo SCHEMA_V11_REQUIRED. Dùng login SQL giới hạn đã có, không khôi phục login CI tạm bị thu hồi. Kiểm tra Windows: npm.cmd run check:config, npm.cmd start, /api/health.
 - Đăng ký email thật và reset cần SMTP phù hợp; tài khoản thử auto-confirm chỉ kiểm tra nghiệp vụ sau login, không kiểm tra gửi mail. Xem [hướng dẫn Windows](WINDOWS_SETUP_V11.md).
 
+Kết quả nâng cấp thực tế ngày 28/12/2026: version 11, 46 bảng và 353 cột, 101 FK, 46/46 RLS; 3 seed UUID hợp lệ, 0 seed lỗi còn active, fingerprint dữ liệu người dùng bảo toàn. Quyền runtime marker hợp lệ, global-admin bị thu hồi, raw chat vẫn bị chặn. Xem [báo cáo v1.1](V11_TEST_REPORT.md).
+
 ## Kiến trúc đã triển khai
 
 - PostgreSQL 17.12, gói Supabase Free; schema `bep_nha` riêng, 46 bảng, 351 cột, 101 khóa ngoại (có FK với Supabase Auth), RLS 46/46. Data API giữ tắt; frontend không được cấp quyền đọc/ghi schema.
