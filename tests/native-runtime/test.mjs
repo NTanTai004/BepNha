@@ -16,7 +16,7 @@ try{
  await cluster.initialise();await cluster.start();started=true;
  admin=new pg.Client({host:'127.0.0.1',port,user:'tester',password:adminPassword,database:'postgres',ssl:{rejectUnauthorized:true,ca:await readFile(cert,'utf8')}});await admin.connect();
  await admin.query('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);');
- for(const file of ['01_schema.sql','02_functions.sql','03_supabase.sql','04_catalog_seed.sql','06_verified_storage_reference.sql'])await admin.query(await readFile(repo+'/database/'+file,'utf8'));
+ for(const file of ['01_schema.sql','02_functions.sql','03_supabase.sql','04_catalog_seed.sql','06_verified_storage_reference.sql','07_v11_recipes.sql','08_v11_food_images.sql','09_v11_household.sql','10_v11_schema_ready.sql'])await admin.query(await readFile(repo+'/database/'+file,'utf8'));
  for(const u of users)await admin.query('INSERT INTO auth.users(id) VALUES($1)',[u.id]);
  // Disposable DB only. Generated password matches safe hex; never printed.
  await admin.query("CREATE ROLE qa_runtime LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+runtimePassword+"'; GRANT bep_nha_backend TO qa_runtime; CREATE ROLE qa_worker LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+workerPassword+"'; GRANT bep_nha_worker TO qa_worker;");

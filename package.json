@@ -1,22 +1,26 @@
 {
   "name": "bep-nha",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"node --watch server/index.mjs\" \"vite --host 0.0.0.0\"",
     "build": "tsc -b && vite build",
     "start": "node server/index.mjs",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test --test-concurrency=2 tests/*.test.mjs",
     "test:db": "node database/run_local_tests.mjs",
     "test:e2e": "node tests/qa-browser.mjs",
     "prepare:ocr": "node scripts/prepare-ocr.mjs",
-    "prebuild": "npm run prepare:ocr && npm run prepare:photo",
-    "predev": "npm run prepare:ocr && npm run prepare:photo",
+    "prebuild": "npm run prepare:ocr",
+    "predev": "npm run prepare:ocr",
     "test:http": "node tests/qa-http.mjs",
     "test:realtime": "node tests/qa-realtime.mjs",
     "test:regression": "node tests/regression-http.mjs",
-    "prepare:photo": "node scripts/prepare-photo.mjs"
+    "prepare:photo": "node scripts/prepare-photo.mjs",
+    "check:config": "node scripts/check-config.mjs",
+    "test:upgrade": "node tests/v11-upgrade.mjs",
+    "test:v11": "node tests/v11-integration.mjs",
+    "test:e2e:v11": "node tests/v11-browser.mjs"
   },
   "engines": {
     "node": ">=22.18"

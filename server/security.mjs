@@ -16,6 +16,8 @@ export function assertPublicAuthConfig(config) {
     throw Error("SUPABASE_ANON_KEY must be a public publishable or legacy anon key");
   let url;
   try { url = new URL(config.supabaseUrl); } catch { throw Error("Invalid SUPABASE_URL"); }
+  if (["your-project.supabase.co", "project-ref.supabase.co", "your-project-ref.supabase.co"].includes(url.hostname))
+    throw Error("SUPABASE_URL is still the example; enter the actual Project URL from Supabase");
   const local = config.development && url.protocol === "http:" &&
     ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
   if ((!local && url.protocol !== "https:") || url.username || url.password ||

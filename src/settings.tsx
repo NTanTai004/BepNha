@@ -1,4 +1,3 @@
-import { AdminPanel } from "./admin";
 import { useEffect, useState } from "react";
 import {
   UserRound,
@@ -72,11 +71,13 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
     [drag, setDrag] = useState<number | null>(null),
     [newSpace, setNewSpace] = useState(false),
     [name, setName] = useState(""),
+    [shareConfirmed, setShareConfirmed] = useState(false),
     [joinToken, setJoinToken] = useState(""),
     [inviteEmail, setInviteEmail] = useState(""),
     [inviteRole, setInviteRole] = useState("member"),
     [invitation, setInvitation] = useState(""),
-    [foodId, setFoodId] = useState(""),
+    [foodIds, setFoodIds] = useState<string[]>([]),
+    [foodSearch, setFoodSearch] = useState(""),
     [foodPref, setFoodPref] = useState("like"),
     [notifKind, setNotifKind] = useState("expiry"),
     [inapp, setInapp] = useState(true),
@@ -271,14 +272,20 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
       <section className="card settings-section">
         <SectionTitle
           title="Không gian gia đình"
-          description="Kho cá nhân và kho chung được tách riêng."
+          description="Chủ kho có thể chuyển kho cá nhân thành kho chung. Người được mời vẫn giữ kho riêng của họ."
         />
         <p>
           <b>{space.name}</b> · {roleNames[space.role]}
         </p>
-        <button className="btn secondary" onClick={() => setNewSpace(true)}>
-          <Plus size={18} /> Tạo gia đình mới
-        </button>
+        {space.kind === "personal" && space.role === "owner" && (
+          <button className="btn secondary" onClick={() => {
+            setName("");
+            setShareConfirmed(false);
+            setNewSpace(true);
+          }}>
+            <Plus size={18} /> Tạo gia đình mới
+          </button>
+        )}
         <div className="stack">
           <h3>Tham gia bằng mã mời</h3>
           <form
@@ -427,9 +434,9 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
       <section className="card settings-section">
         <SectionTitle
           title="Khẩu vị của riêng bạn"
-          description="Chọn thích, không thích, cần tránh hoặc dị ứng. Không hiện món chứa nguyên liệu tránh/dị ứng đã khai báo."
+          description="Chọn cùng lúc nhiều thực phẩm muốn thích, không thích, tránh hoặc dị ứng. Khẩu vị riêng của bạn không thay đổi sở thích của thành viên khác."
         />
-        {preferences.value?.map((f) => (
+        {preferences.value?.filter((f) => catalog.value?.foods.some((food: Row) => food.id === f.food_id)).map((f) => (
           <div className="row between simple-row" key={f.food_id}>
             <b>{f.name}</b>
             <span className="pill neutral">
@@ -468,26 +475,46 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
             void a.run(async () => {
               await api(path + "/preferences/foods", {
                 method: "PUT",
-                body: { food_id: foodId, preference: foodPref },
+                body: { food_ids: foodIds, preference: foodPref },
               });
+              setFoodIds([]);
+              setFoodSearch("");
               preferences.refresh();
             }, "Đã lưu khẩu vị.");
           }}
         >
-          <Field label="Thực phẩm">
-            <select
-              value={foodId}
-              required
-              onChange={(e) => setFoodId(e.target.value)}
-            >
-              <option value="">Chọn thực phẩm</option>
-              {catalog.value?.foods.map((f: Row) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
+          <Field label="Tìm thực phẩm cho khẩu vị">
+            <input
+              type="search"
+              value={foodSearch}
+              onChange={(e) => setFoodSearch(e.target.value)}
+              placeholder="Tìm tên nguyên liệu"
+            />
           </Field>
+          <fieldset style={{ margin: 0, minWidth: 0, border: "1px solid var(--line)", borderRadius: 12, padding: 12 }}>
+            <legend>Thực phẩm ({foodIds.length} đã chọn)</legend>
+            <div className="stack" style={{ maxHeight: 220, overflowY: "auto" }}>
+              {catalog.value?.foods.filter((f: Row) =>
+                f.name.toLocaleLowerCase("vi-VN").includes(foodSearch.trim().toLocaleLowerCase("vi-VN"))
+              ).map((f: Row) => (
+                <label className="row" key={f.id} style={{ gap: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={foodIds.includes(f.id)}
+                    disabled={!foodIds.includes(f.id) && foodIds.length >= 100}
+                    onChange={(e) => setFoodIds((prev) => e.target.checked
+                      ? [...prev, f.id]
+                      : prev.filter((id) => id !== f.id))}
+                  />
+                  <span>{f.name}</span>
+                </label>
+              ))}
+            </div>
+            <small>Chọn nhiều thực phẩm, sau đó lưu một lần. Tìm kiếm không làm mất các mục đã chọn.</small>
+            {foodIds.length > 0 && (
+              <button type="button" className="text-btn" onClick={() => setFoodIds([])}>Bỏ tất cả mục đã chọn</button>
+            )}
+          </fieldset>
           <Field label="Sở thích">
             <select
               value={foodPref}
@@ -499,7 +526,7 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
               <option value="allergy">Dị ứng</option>
             </select>
           </Field>
-          <button className="btn primary" disabled={a.busy}>
+          <button className="btn primary" disabled={a.busy || !foodIds.length}>
             Lưu khẩu vị
           </button>
         </form>
@@ -680,7 +707,6 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
           </div>
         )}
       </section>
-      {me.role === "admin" && <AdminPanel {...p} />}
       <section className="card settings-section">
         <SectionTitle
           title="Phiên đăng nhập"
@@ -699,22 +725,25 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
       </div>
       {newSpace && (
         <Modal
-          title="Tạo không gian gia đình"
-          onClose={() => setNewSpace(false)}
+          title="Chuyển kho cá nhân thành kho gia đình"
+          onClose={() => { setNewSpace(false); setShareConfirmed(false); }}
         >
           <form
             className="stack"
             onSubmit={(e) => {
               e.preventDefault();
               void a.run(async () => {
+                if (!shareConfirmed) throw Error("Hãy xác nhận chia sẻ kho hiện tại.");
                 await api("/spaces", {
                   method: "POST",
-                  body: { kind: "household", name },
+                  body: { kind: "household", name, convert_space_id: space.id, confirm_share: true },
                 });
                 setName("");
                 setNewSpace(false);
+                setShareConfirmed(false);
                 refresh();
-              }, "Đã tạo hộ gia đình. Chọn kho mới trên thanh điều hướng.");
+                p.onGo("chat");
+              }, "Kho hiện tại đã trở thành kho gia đình.");
             }}
           >
             <Field label="Tên gia đình">
@@ -726,8 +755,16 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
                 placeholder="Gian bếp nhà mình"
               />
             </Field>
+            <div className="notice">
+              <Info size={18} />
+              <div>Kho, lịch sử nhập/xuất, thực đơn (kể cả tên món và lượng nguyên liệu của các bữa đã lên lịch từ công thức riêng), danh sách mua sắm và công thức chia sẻ của kho hiện tại được giữ nguyên và sẽ trở thành dữ liệu chung. Nội dung công thức riêng và các bước nấu gốc, AI riêng và khẩu vị vẫn thuộc tài khoản của bạn. Các thành viên mới giữ kho riêng của họ.</div>
+            </div>
+            <label className="row" style={{ alignItems: "flex-start", gap: 8 }}>
+              <input type="checkbox" checked={shareConfirmed} onChange={(e) => setShareConfirmed(e.target.checked)} />
+              <span>Tôi đồng ý chuyển kho hiện tại thành kho chung cho gia đình.</span>
+            </label>
             <Result error={a.error} success={a.success} />
-            <button className="btn primary" disabled={a.busy}>
+            <button className="btn primary" disabled={a.busy || !shareConfirmed}>
               Tạo gia đình
             </button>
           </form>

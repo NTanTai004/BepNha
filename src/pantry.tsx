@@ -2,14 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   Search,
   Plus,
-  ScanBarcode,
-  Camera,
-  ReceiptText,
-  PencilLine,
   Trash2,
   ImagePlus,
-  ChevronLeft,
-  ArrowRight,
   Check,
   Info,
   Box,
@@ -18,9 +12,8 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import type { PageProps } from "./main";
-import { today, plusDays, dayLabel, number, type Row, type Api } from "./api";
+import { today, plusDays, dayLabel, number, imageFor, type Row, type Api } from "./api";
 import {
-  Cover,
   Empty,
   Field,
   Loading,
@@ -33,9 +26,7 @@ import {
   Expiry,
   Qty,
 } from "./ui";
-import { recognizeFoodPhoto } from "./photo-recognition";
-import { parseReceipt } from "./receipt-parser";
-import { parseLabelExpiry } from "./label-parser";
+import { prepareFoodImage, type FoodImage } from "./food-image";
 export type Catalog = {
   foods: (Row & { id: string; name: string })[];
   units: (Row & { id: string; symbol: string; dimension: string })[];
@@ -57,11 +48,24 @@ export type Line = {
   shopping_item_id?: string;
   raw_name?: string;
 };
+const normalizeName = (value: string) =>
+  value.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[đĐ]/g, "d").toLowerCase().trim();
+const matchingLocation = (c: Catalog, f?: Row) => {
+  const category = f?.category ?? c.categories.find(x => x.id === f?.category_id)?.name;
+  const kinds = category === "Thực phẩm đông lạnh" ? "frozen" :
+    ["Rau củ","Trái cây","Thịt và cá","Trứng và sữa"].includes(category ?? "") ? "refrigerated" : "pantry";
+  return c.locations.find(l => l.storage_type === kinds)?.id ?? c.locations[0]?.id ?? "";
+};
+const displayQuantity = (value: unknown, unit: string) => {
+  const qty=Number(value);
+  return qty >= 1000 && unit === "g" ? {qty:qty/1000,unit:"kg"} :
+    qty >= 1000 && unit === "ml" ? {qty:qty/1000,unit:"l"} : {qty,unit};
+};
 export const blankLine = (c: Catalog, food?: Row): Line => ({
   food_id: food?.id ?? "",
   quantity_input: "",
   input_unit_id: food?.base_unit_id ?? "",
-  location_id: c.locations[0]?.id ?? "",
+  location_id: matchingLocation(c,food),
   acquired_on: today(),
   is_estimated: false,
   actual_expiry_on: "",
@@ -91,6 +95,9 @@ export function LineEditor({
   onRemove,
   showFood = true,
   shoppingItems,
+  compact = false,
+  onCreateFood,
+  disabled = false,
 }: {
   line: Line;
   lIndex: number;
@@ -101,20 +108,26 @@ export function LineEditor({
   onRemove?: () => void;
   showFood?: boolean;
   shoppingItems?: Row[];
+  compact?: boolean;
+  onCreateFood?: (name: string) => void;
+  disabled?: boolean;
 }) {
   const [guides, setGuides] = useState<Row[]>([]),
-    [guidesLoaded, setGuidesLoaded] = useState(false);
+    [guidesLoaded, setGuidesLoaded] = useState(false),
+    [foodSearch, setFoodSearch] = useState("");
   const food = catalog.foods.find((f) => f.id === line.food_id);
   const location = catalog.locations.find((l) => l.id === line.location_id);
   const patch = (b: Partial<Line>) => onChange({ ...line, ...b });
   useEffect(() => {
     setGuides([]);
     setGuidesLoaded(false);
+    let active=true;
     if (line.food_id)
       api(path + "/guidelines/" + line.food_id)
-        .then(setGuides)
+        .then(value=>{if(active)setGuides(value);})
         .catch(() => {})
-        .finally(() => setGuidesLoaded(true));
+        .finally(() => {if(active)setGuidesLoaded(true);});
+    return ()=>{active=false;};
   }, [line.food_id, path, api]);
   const applicable = guides.filter(
     (g) => g.storage_type === location?.storage_type,
@@ -135,6 +148,18 @@ export function LineEditor({
         )}
       </div>
       {showFood ? (
+        <div className="stack small-stack">
+          {compact && <Field label="Tìm tên thực phẩm">
+            <input value={foodSearch} placeholder="Gõ tên, ví dụ: cà rốt" aria-label={`Tìm thực phẩm dòng ${lIndex+1}`} onChange={e=>setFoodSearch(e.target.value)} disabled={disabled}
+              onKeyDown={e=>{if(e.key==="Enter"){
+                e.preventDefault();
+                const found=catalog.foods.filter(f=>normalizeName(f.name).includes(normalizeName(foodSearch)));
+                if(foodSearch.trim()&&found.length===1){
+                  const f=found[0];
+                  patch({food_id:f.id,shopping_item_id:undefined,input_unit_id:f.base_unit_id,location_id:matchingLocation(catalog,f),reference_guideline_id:"",reference_use_by_on:"",reference_note:""});
+                }
+              }}}/>
+          </Field>}
         <Field label="Tên thực phẩm">
           <select
             value={line.food_id}
@@ -145,6 +170,7 @@ export function LineEditor({
                 food_id: e.target.value,
                 shopping_item_id: undefined,
                 input_unit_id: f?.base_unit_id ?? "",
+                location_id: compact ? matchingLocation(catalog,f) : line.location_id,
                 reference_guideline_id: "",
                 reference_use_by_on: "",
                 reference_note: "",
@@ -152,13 +178,17 @@ export function LineEditor({
             }}
           >
             <option value="">Chọn thực phẩm</option>
-            {catalog.foods.map((f) => (
+            {catalog.foods.filter(f => f.id === line.food_id || !compact || normalizeName(f.name).includes(normalizeName(foodSearch))).map((f) => (
               <option value={f.id} key={f.id}>
                 {f.name} ({f.unit_symbol})
               </option>
             ))}
           </select>
         </Field>
+        {onCreateFood && <button type="button" className="text-btn" disabled={disabled} onClick={()=>onCreateFood(foodSearch.trim())}>
+          <Plus size={16}/> {foodSearch.trim() ? `Thêm tên mới: ${foodSearch.trim()}` : "Thêm tên thực phẩm mới"}
+        </button>}
+        </div>
       ) : (
         <p className="strong">{food?.name}</p>
       )}
@@ -166,8 +196,11 @@ export function LineEditor({
         <Field label="Số lượng">
           <input
             type="number"
-            step="0.000001"
+            step="any"
             min="0.000001"
+            max="999999999"
+            inputMode="decimal"
+            placeholder={food?.dimension === "count" ? "VD: 2" : "VD: 500"}
             required
             value={line.quantity_input}
             onChange={(e) => patch({ quantity_input: e.target.value })}
@@ -190,6 +223,21 @@ export function LineEditor({
           </select>
         </Field>
       </div>
+      {compact && food && <div className="pills quick-quantities" aria-label="Lượng gợi ý">
+        {((food.dimension === "count" ? [[1,food.unit_symbol],[2,food.unit_symbol],[6,food.unit_symbol]] :
+          food.dimension === "mass" ? [[100,"g"],[250,"g"],[500,"g"],[1,"kg"]] :
+          [[100,"ml"],[250,"ml"],[500,"ml"],[1,"l"]]) as [number,string][]).map(([q,symbol])=>{
+          const u=catalog.units.find(u=>u.symbol===symbol && u.dimension===food.dimension);
+          return u && <button key={symbol+q} type="button" className="chip" onClick={()=>patch({quantity_input:String(q),input_unit_id:u.id})} disabled={disabled}>{q} {symbol}</button>;
+        })}
+      </div>}
+      {food && Number(line.quantity_input)>0 && (()=>{
+        const u=catalog.units.find(u=>u.id===line.input_unit_id);
+        const base=catalog.units.find(u=>u.id===food.base_unit_id);
+        const amount=Number(line.quantity_input)*Number(u?.factor_to_base ?? 1)/Number(base?.factor_to_base ?? 1);
+        return u && base && Number(u.factor_to_base)!==Number(base.factor_to_base) ?
+          <small className="muted">Quy đổi trong kho: {number(amount)} {base.symbol}</small> : null;
+      })()}
       <label className="check-label">
         <input
           type="checkbox"
@@ -219,6 +267,20 @@ export function LineEditor({
             ))}
           </select>
         </Field>
+        <Field
+          label="Hạn thật trên nhãn"
+          hint="Bỏ trống nếu không có thông tin."
+        >
+          <input
+            type="date"
+            value={line.actual_expiry_on}
+            onChange={(e) => patch({ actual_expiry_on: e.target.value })}
+          />
+        </Field>
+      </div>
+      <details open={!compact || undefined}>
+        <summary>Ngày mua/nhập và giá (không bắt buộc)</summary>
+        <div className="form-grid" style={{marginTop:10}}>
         <Field label="Ngày mua/nhập">
           <input
             type="date"
@@ -235,16 +297,6 @@ export function LineEditor({
             }
           />
         </Field>
-        <Field
-          label="Hạn thật trên nhãn"
-          hint="Bỏ trống nếu không có thông tin."
-        >
-          <input
-            type="date"
-            value={line.actual_expiry_on}
-            onChange={(e) => patch({ actual_expiry_on: e.target.value })}
-          />
-        </Field>
         <Field label="Tổng giá (VNĐ, nếu biết)">
           <input
             type="number"
@@ -255,7 +307,8 @@ export function LineEditor({
             onChange={(e) => patch({ total_price: e.target.value })}
           />
         </Field>
-      </div>
+        </div>
+      </details>
       {shoppingItems && (
         <Field
           label="Đối chiếu với danh sách mua (tùy chọn)"
@@ -356,716 +409,220 @@ export function LineEditor({
     </section>
   );
 }
-function FoodForm({
-  catalog,
-  api,
-  path,
-  onDone,
-}: {
-  catalog: Catalog;
-  api: Api;
-  path: string;
-  onDone: (f: Row) => void;
+function FoodImageInput({ image, onChange, busy, onBusy, onError }: {
+  image:FoodImage|null; onChange:(image:FoodImage|null)=>void; busy:boolean;
+  onBusy:(b:boolean)=>void; onError:(s:string)=>void;
 }) {
-  const [name, setName] = useState(""),
-    [category, setCategory] = useState(catalog.categories[0]?.id ?? ""),
-    [unit, setUnit] = useState(
-      catalog.units.find((u) => u.symbol === "g")?.id ?? "",
-    );
-  const a = useAction();
-  return (
-    <form
-      className="stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void a.run(async () => {
-          const f = await api(path + "/foods", {
-            method: "POST",
-            body: { name, category_id: category, base_unit_id: unit },
-          });
-          onDone(f);
-        });
-      }}
-    >
-      <Field label="Tên thực phẩm mới">
-        <input
-          required
-          maxLength={150}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </Field>
-      <Field label="Nhóm thực phẩm">
-        <select
-          required
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-        >
-          {catalog.categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Đơn vị cơ sở">
-        <select required value={unit} onChange={(e) => setUnit(e.target.value)}>
-          {catalog.units
-            .filter((u) => Number(u.factor_to_base) === 1)
-            .map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.symbol}
-              </option>
-            ))}
-        </select>
-      </Field>
-      <Result error={a.error} success={a.success} />
-      <button className="btn primary" disabled={a.busy}>
-        Thêm vào danh mục
-      </button>
-    </form>
-  );
+  const choose=async(file?:File)=>{
+    if(!file)return;
+    onBusy(true);onError("");
+    try{onChange(await prepareFoodImage(file));}
+    catch(e){onError(String((e as Error).message));}
+    finally{onBusy(false);}
+  };
+  return <section className="stack small-stack">
+    {image && <img className="scan-preview" src={"data:image/png;base64,"+image.data} alt="Xem trước ảnh thực phẩm"/>}
+    <label className="upload label-upload">
+      <ImagePlus size={21}/>
+      <b>Chọn/chụp ảnh thực phẩm (tùy chọn)</b>
+      <span>Ảnh được thu nhỏ trên máy, chỉ thành viên kho được xem.</span>
+      <input type="file" aria-label="Ảnh thực phẩm" accept="image/jpeg,image/png,image/webp" disabled={busy}
+        onChange={e=>{void choose(e.target.files?.[0]);e.target.value="";}}/>
+    </label>
+    <label className="text-btn">
+      Chụp bằng camera điện thoại
+      <input type="file" aria-label="Chụp ảnh thực phẩm" accept="image/*" capture="environment" disabled={busy}
+        onChange={e=>{void choose(e.target.files?.[0]);e.target.value="";}}/>
+    </label>
+    {busy && <small className="muted">Đang thu nhỏ ảnh...</small>}
+    {image && <button type="button" className="btn small secondary" onClick={()=>onChange(null)}>Bỏ ảnh đã chọn</button>}
+  </section>;
 }
-const methods = [
-  {
-    id: "manual",
-    title: "Nhập thủ công",
-    description: "Thêm nhanh món trong kho",
-    Icon: PencilLine,
-  },
-  {
-    id: "receipt",
-    title: "Chụp hóa đơn",
-    description: "OCR đọc chữ và kiểm tra lại",
-    Icon: ReceiptText,
-  },
-  {
-    id: "barcode",
-    title: "Quét mã vạch / nhãn",
-    description: "Tìm sản phẩm theo mã vạch",
-    Icon: ScanBarcode,
-  },
-  {
-    id: "photo",
-    title: "Chụp thực phẩm",
-    description: "Nhận diện một số loại đồ ăn trên thiết bị",
-    Icon: Camera,
-  },
-];
-export function IntakeMenu(p: PageProps & { onClose: () => void }) {
-  const { api, space, onClose, refresh } = p;
-  const path = `/spaces/${space.id}`;
-  const resource = useResource<Catalog>(
-    () => api(path + "/catalog"),
-    [path, api],
-  );
-  const [method, setMethod] = useState(""),
-    [lines, setLines] = useState<Line[]>([]),
-    [draft, setDraft] = useState<Row | null>(null),
-    [file, setFile] = useState<File | null>(null),
-    [preview, setPreview] = useState(""),
-    [ocr, setOcr] = useState(""),
-    [status, setStatus] = useState(""),
-    [code, setCode] = useState(""),
-    [lookup, setLookup] = useState<Row | null>(null),
-    [photoMatches, setPhotoMatches] = useState<
-      { label: string; confidence: number }[]
-    >([]),
-    [createFood, setCreateFood] = useState(false),
-    [ack, setAck] = useState(false),
-    [history, setHistory] = useState(false),
-    [labelDate, setLabelDate] = useState<string | null>(null),
-    [labelText, setLabelText] = useState("");
-  const shopping = useResource(
-    () =>
-      method === "receipt"
-        ? api(path + "/shopping-lists")
-        : Promise.resolve({ items: [] }),
-    [path, method],
-  );
-  const key = useRef(crypto.randomUUID());
-  const a = useAction();
-  const c = resource.value;
-  const duplicate = new Set(lines.map((l) => l.food_id));
-  useEffect(() => {
-    if (!file) {
-      setPreview("");
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-  const selectMethod = (m: string) => {
-    if (!c) return;
-    setMethod(m);
-    setLines([blankLine(c)]);
-    setDraft(null);
-    setAck(false);
-    key.current = crypto.randomUUID();
-    setStatus("");
-    setFile(null);
-    setOcr("");
-    setCode("");
-    setLookup(null);
-    setPhotoMatches([]);
-    setLabelDate(null);
-    setLabelText("");
-  };
-  async function scanBarcode(f: File) {
-    setFile(f);
-    setStatus("Đang đọc mã vạch từ ảnh...");
-    try {
-      const { BrowserMultiFormatReader } = await import("@zxing/browser");
-      const url = URL.createObjectURL(f);
-      try {
-        const r = await new BrowserMultiFormatReader().decodeFromImageUrl(url);
-        const value = r.getText();
-        if (!/^\d{8,14}$/.test(value)) {
-          setStatus("Mã không phải GTIN dạng số; vui lòng đọc nhãn trực tiếp.");
-          return;
-        }
-        setCode(value);
-        await getBarcode(value);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    } catch {
-      setStatus("Chưa đọc được mã; nhập dãy số dưới mã vạch bằng tay.");
-    }
-  }
-  async function getBarcode(value = code) {
-    await a.run(async () => {
-      const b = await api(
-        path + "/barcode/" + encodeURIComponent(value.trim()),
-      );
-      setLookup(b);
-      setStatus(b.message ?? "Đã tìm trong danh mục. Chưa có hạn trên nhãn.");
-      if (b.food_id && c) {
-        const food = c.foods.find((f) => f.id === b.food_id);
-        if (food) {
-          setLines([
-            {
-              ...blankLine(c, food),
-              quantity_input: b.package_quantity
-                ? String(b.package_quantity)
-                : "",
-              input_unit_id: b.package_unit_id ?? food.base_unit_id,
-            },
-          ]);
-        }
-      }
-    }, "Đã tra cứu mã vạch.");
-  }
-  async function scanReceipt(f: File) {
-    setFile(f);
-    setStatus("Đang tải bộ OCR miễn phí và đọc chữ...");
-    let worker: any;
-    try {
-      const { createWorker } = await import("tesseract.js");
-      worker = await createWorker("vie+eng", 1, {
-        workerPath: "/ocr/worker.min.js",
-        corePath: "/ocr/core",
-        langPath: "/ocr/lang",
-        workerBlobURL: false,
-        logger: (m) => {
-          if (m.status === "recognizing text")
-            setStatus(`Đang đọc hóa đơn ${Math.round(m.progress * 100)}%`);
-        },
-      });
-      const out = await worker.recognize(f);
-      setOcr(out.data.text);
-      setStatus(
-        "Đã đọc chữ. Kiểm tra lại tên, lượng, hạn và từng dòng trước khi lưu.",
-      );
-      if (c) {
-        const matches = parseReceipt(out.data.text, c);
-        if (matches.length)
-          setLines(
-            matches.map((m) => ({
-              ...blankLine(
-                c,
-                c.foods.find((f) => f.id === m.food_id),
-              ),
-              ...m,
-            })),
-          );
-      }
-    } catch {
-      setStatus(
-        "OCR không đọc được ảnh hoặc tải bộ ngôn ngữ thất bại. Bạn vẫn có thể nhập tay.",
-      );
-    } finally {
-      await worker?.terminate();
-    }
-  }
-  async function scanLabel(f: File) {
-    setFile(f);
-    setLabelDate(null);
-    setLabelText("");
-    setStatus("Đang đọc ngày trên nhãn bằng OCR...");
-    let worker: any;
-    try {
-      const { createWorker } = await import("tesseract.js");
-      worker = await createWorker("vie+eng", 1, {
-        workerPath: "/ocr/worker.min.js",
-        corePath: "/ocr/core",
-        langPath: "/ocr/lang",
-        workerBlobURL: false,
-      });
-      const result = await worker.recognize(f);
-      setLabelText(result.data.text);
-      const candidate = parseLabelExpiry(result.data.text);
-      setLabelDate(candidate);
-      setStatus(
-        candidate
-          ? "Đọc được ngày ghi cạnh HSD/EXP. So sánh với nhãn thật trước khi áp dụng."
-          : "Chưa thấy hạn dùng đầy đủ và rõ ràng. Nhập tay nếu đọc được nhãn; không dùng NSX hoặc best before thay hạn thật.",
-      );
-    } catch {
-      setStatus("Không đọc được nhãn; nhập hạn thực tế bằng tay nếu biết.");
-    } finally {
-      await worker?.terminate();
-    }
-  }
-  async function scanPhoto(f: File) {
-    setFile(f);
-    setStatus(
-      "Đang tải mô hình miễn phí và phân tích ảnh trên thiết bị (hỗ trợ một số nhóm như chuối, táo, cam, cà rốt...).",
-    );
-    try {
-      const detected = await recognizeFoodPhoto(f);
-      setPhotoMatches(detected);
-      setStatus(
-        detected.length
-          ? "Gợi ý từ mô hình. Kiểm tra lại thực phẩm; không có dự đoán số lượng hay hạn dùng."
-          : "Chưa nhận diện được loại thực phẩm phù hợp. Chọn hoặc thêm tên thủ công.",
-      );
-      if (c) {
-        const foods = c.foods.filter((x) =>
-          detected.some((d) => d.label.toLowerCase() === x.name.toLowerCase()),
-        );
-        if (foods.length) setLines(foods.map((food) => blankLine(c, food)));
-      }
-    } catch {
-      setStatus(
-        "Không tải được mô hình hoặc ảnh không hỗ trợ. Bạn có thể chọn tên thực phẩm bằng tay.",
-      );
-    }
-  }
-  const submit = async (e: React.FormEvent) => {
+function FoodForm({
+  catalog,api,path,onDone,initialName=""
+}: {
+  catalog: Catalog; api: Api; path: string; onDone: (f: Row) => void; initialName?:string;
+}) {
+  const [name,setName]=useState(initialName),
+    [category,setCategory]=useState(catalog.categories.find(c=>c.name==="Khác")?.id??catalog.categories[0]?.id??""),
+    [unit,setUnit]=useState(catalog.units.find(u=>u.symbol==="g")?.id??""),
+    [image,setImage]=useState<FoodImage|null>(null),
+    [preparing,setPreparing]=useState(false),
+    [imageError,setImageError]=useState("");
+  const a=useAction();
+  return <form className="stack" onSubmit={e=>{
     e.preventDefault();
-    if (!c) return;
-    await a.run(async () => {
-      const body = {
-        method,
-        lines: lines.map(serializeLine),
-        ...(draft ? { revision: draft.revision } : {}),
-      };
-      const next = draft
-        ? await api(path + "/intake-batches/" + draft.id, {
-            method: "PUT",
-            body,
-          })
-        : await api(path + "/intake-batches", {
-            method: "POST",
-            body,
-            key: key.current,
-          });
-      setDraft(next);
-    }, "Bản nháp đã được lưu. Kho chưa thay đổi.");
+    if(preparing)return;
+    void a.run(async()=>{
+      const f=await api(path+"/foods",{method:"POST",body:{name,category_id:category,base_unit_id:unit,...(image?{image}:{})}});
+      onDone(f);
+    });
+  }}>
+    <Field label="Tên thực phẩm mới"><input required maxLength={150} value={name} autoFocus onChange={e=>setName(e.target.value)}/></Field>
+    <div className="form-grid">
+      <Field label="Nhóm thực phẩm"><select required value={category} onChange={e=>setCategory(e.target.value)}>
+        {catalog.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+      </select></Field>
+      <Field label="Kiểu đo lượng" hint="Khi nhập kho, bạn chọn g/kg, ml/l hoặc cái/quả tương ứng.">
+        <select required value={unit} onChange={e=>setUnit(e.target.value)}>
+          {catalog.units.filter(u=>Number(u.factor_to_base)===1).map(u=><option key={u.id} value={u.id}>{u.dimension==="mass"?"Khối lượng":u.dimension==="volume"?"Thể tích":"Đếm"} ({u.symbol})</option>)}
+        </select>
+      </Field>
+    </div>
+    <FoodImageInput image={image} onChange={setImage} busy={preparing} onBusy={setPreparing} onError={setImageError}/>
+    <Result error={imageError||a.error} success={a.success}/>
+    <button className="btn primary" disabled={a.busy||preparing}>Thêm và chọn thực phẩm</button>
+  </form>;
+}
+const methodNames:Record<string,string> = {manual:"Nhập nhanh",receipt:"Hóa đơn (bản nháp cũ)",barcode:"Mã vạch (bản nháp cũ)",photo:"Ảnh (bản nháp cũ)",purchase:"Mua sắm"};
+export function IntakeMenu(p: PageProps & { onClose: () => void }) {
+  const {api,space,onClose,refresh}=p;
+  const path=`/spaces/${space.id}`;
+  const resource=useResource<Catalog>(()=>api(path+"/catalog"),[path,api]);
+  const [method,setMethod]=useState("manual"),
+    [lines,setLines]=useState<Line[]>([]),
+    [draft,setDraft]=useState<Row|null>(null),
+    [newFood,setNewFood]=useState<{index:number;name:string}|null>(null),
+    [created,setCreated]=useState<Row[]>([]),
+    [history,setHistory]=useState(false),
+    [ack,setAck]=useState(false);
+  const a=useAction();
+  const key=useRef(crypto.randomUUID());
+  const c:Catalog|null=resource.value ? {...resource.value,foods:[...resource.value.foods,...created.filter(f=>!resource.value!.foods.some(x=>x.id===f.id))].sort((a,b)=>a.name.localeCompare(b.name,"vi")) as Catalog["foods"]} : null;
+  useEffect(()=>{if(resource.value)setLines(ls=>ls.length?ls:[blankLine(resource.value!)]);},[resource.value]);
+  const pending=useResource<Row[]>(()=> history?api(path+"/intake-batches"):Promise.resolve([]),[path,history]);
+  const shopping=useResource(()=>method==="receipt"?api(path+"/shopping-lists"):Promise.resolve({items:[]}),[path,method]);
+  const dirty=()=>{setDraft(d=>d?{...d,dirty:true}:d);a.clear();};
+  const resume=async(d:Row)=>{
+    if((lines.some(l=>l.food_id||l.quantity_input)||draft) && !window.confirm("Mở một bản nháp khác? Các chỉnh sửa chưa lưu ở đây sẽ bị bỏ."))return;
+    await a.run(async()=>{
+      const {batch,lines:raw}=await api(path+"/intake-batches/"+d.id);
+      setMethod(batch.method);setDraft(batch);setAck(false);setHistory(false);setNewFood(null);
+      setLines(raw.map((l:Row)=>({
+        food_id:l.food_id??"",location_id:l.location_id??"",quantity_input:String(l.quantity_input??""),
+        input_unit_id:l.input_unit_id??"",is_estimated:l.is_estimated,acquired_on:l.acquired_date,
+        actual_expiry_on:l.expiry_date??"",reference_use_by_on:l.reference_date??"",
+        reference_note:l.reference_note??"",reference_guideline_id:l.reference_guideline_id??"",
+        total_price:l.total_price==null?"":String(l.total_price),shopping_item_id:l.shopping_item_id??undefined,
+      })));
+    },"Đã mở bản nháp.");
   };
-  const confirm = async () => {
-    if (!draft) return;
-    await a.run(async () => {
-      await api(path + "/intake-batches/" + draft.id + "/confirm", {
-        method: "POST",
-        body: { revision: draft.revision, acknowledge_duplicate_source: ack },
-      });
-      refresh();
-      onClose();
-    }, "Đã nhập thực phẩm vào kho.");
+  const save=async()=>{
+    if(draft&&!draft.dirty)return draft;
+    const body={method,lines:lines.map(serializeLine),...(draft?{revision:draft.revision}:{})};
+    const next=draft?await api(path+"/intake-batches/"+draft.id,{method:"PUT",body}):
+      await api(path+"/intake-batches",{method:"POST",body,key:key.current});
+    setDraft(next);return next;
   };
-  const pending = useResource<Row[]>(
-    () => api(path + "/intake-batches"),
-    [path, history],
-  );
-  const resume = async (d: Row) => {
-    await a.run(async () => {
-      const { batch, lines: raw } = await api(path + "/intake-batches/" + d.id);
-      setMethod(batch.method);
-      setLines(
-        raw.map((l: Row) => ({
-          food_id: l.food_id ?? "",
-          location_id: l.location_id ?? "",
-          quantity_input: String(l.quantity_input ?? ""),
-          input_unit_id: l.input_unit_id ?? "",
-          is_estimated: l.is_estimated,
-          acquired_on: l.acquired_date,
-          actual_expiry_on: l.expiry_date ?? "",
-          reference_use_by_on: l.reference_date ?? "",
-          reference_note: l.reference_note ?? "",
-          reference_guideline_id: l.reference_guideline_id ?? "",
-          total_price: l.total_price == null ? "" : String(l.total_price),
-          shopping_item_id: l.shopping_item_id ?? undefined,
-        })),
-      );
-      setDraft(batch);
-      setHistory(false);
-    }, "Đã mở bản nháp.");
-  };
-  return (
-    <Modal
-      title={
-        method
-          ? (methods.find((m) => m.id === method)?.title ??
-            "Xác nhận nhập thực phẩm")
-          : "Nhập thực phẩm"
+  const submit=async(e:React.FormEvent<HTMLFormElement>)=>{
+    e.preventDefault();
+    if(!c||!lines.length||newFood)return;
+    const confirm=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value==="confirm";
+    await a.run(async()=>{
+      for(const [i,l] of lines.entries()){
+        const value=Number(l.quantity_input);
+        if(!Number.isFinite(value)||value<=0||value>999999999||Math.abs(value*1e6-Math.round(value*1e6))>=1e-3)
+          throw new Error(`Dòng ${i+1}: nhập số lượng dương, tối đa 6 chữ số thập phân.`);
       }
-      subtitle={
-        method
-          ? "Kiểm tra thông tin trước khi đưa vào tủ thực phẩm."
-          : "Chọn cách nhập phù hợp với bạn."
-      }
-      wide={!!method}
-      onClose={onClose}
-    >
-      {resource.loading ? (
-        <Loading />
-      ) : !c ? (
-        <ErrorBox error={resource.error} />
-      ) : !method ? (
-        <>
-          <div className="menu-grid intake-options">
-            {methods.map(({ id, title, description, Icon }) => (
-              <button
-                className="menu-tile"
-                key={id}
-                onClick={() => selectMethod(id)}
-              >
-                <span className="tile-icon">
-                  <Icon size={26} />
-                </span>
-                <b>{title}</b>
-                <small>{description}</small>
-                <ArrowRight size={17} />
-              </button>
-            ))}
+      const next=await save();
+      if(confirm){
+        await api(path+"/intake-batches/"+next.id+"/confirm",{
+          method:"POST",body:{revision:next.revision,acknowledge_duplicate_source:ack}
+        });
+        refresh();onClose();
+      }else if(history)pending.refresh();
+    },confirm?"Đã nhập vào kho.":"Đã lưu bản nháp, kho chưa thay đổi.");
+  };
+  return <Modal title="Nhập nhanh thực phẩm" subtitle="Chọn thực phẩm, lượng và nơi bảo quản. Kiểm tra rồi xác nhận để nhập vào kho." wide onClose={onClose}>
+    {resource.loading&&!c?<Loading/>:!c?<ErrorBox error={resource.error}/>:<>
+      <div className="row between">
+        <small className="muted">{method==="manual"?"Nhập nhanh bằng tay":methodNames[method]??method}</small>
+        <button type="button" className="btn secondary small" disabled={a.busy} onClick={()=>setHistory(!history)}>
+          <History size={16}/> Bản nháp và lịch sử
+        </button>
+      </div>
+      {history && <section className="card inset stack small-stack">
+        {pending.loading?<Loading/>:pending.error?<ErrorBox error={pending.error}/>:pending.value?.length?pending.value.map(d=><div className="row between" key={d.id}>
+          <div>{methodNames[d.method]??d.method}<small className="muted"> · {new Date(d.created_at).toLocaleString("vi-VN")} · {d.status==="draft"?"Nháp":d.status==="confirmed"?"Đã nhập":"Đã hủy"}</small></div>
+          {d.status==="draft" && <button type="button" className="btn small" disabled={a.busy} onClick={()=>void resume(d)}>Mở lại</button>}
+        </div>):<Empty title="Chưa có lịch sử"/>}
+      </section>}
+      {newFood && <section className="card inset stack">
+        <div className="row between"><h3>Tạo thực phẩm mới cho dòng {newFood.index+1}</h3>
+          <button type="button" className="text-btn" onClick={()=>setNewFood(null)}>Hủy</button>
+        </div>
+        <FoodForm key={newFood.index+newFood.name} catalog={c} api={api} path={path} initialName={newFood.name}
+          onDone={f=>{
+            setCreated(old=>[...old,f]);const index=newFood.index;
+            setLines(old=>old.map((l,j)=>j===index?{...l,food_id:f.id,input_unit_id:f.base_unit_id,location_id:matchingLocation(c,f),reference_guideline_id:"",reference_use_by_on:"",reference_note:""}:l));
+            setNewFood(null);dirty();
+          }}/>
+      </section>}
+      <form onSubmit={submit} className="stack">
+        <fieldset disabled={a.busy||!!newFood} style={{border:0,padding:0,margin:0,minWidth:0}} className="stack">
+          {lines.map((line,i)=><LineEditor key={i} catalog={c} line={line} lIndex={i} path={path} api={api} compact
+            disabled={a.busy||!!newFood} shoppingItems={method==="receipt"?shopping.value?.items:undefined}
+            onCreateFood={name=>setNewFood({index:i,name})}
+            onChange={line=>{setLines(ls=>ls.map((l,j)=>j===i?line:l));dirty();}}
+            onRemove={lines.length>1?()=>{setLines(ls=>ls.filter((_,j)=>i!==j));dirty();}:undefined}/>)}
+          <button className="btn secondary" type="button" disabled={lines.length>=100} onClick={()=>{setLines(l=>[...l,blankLine(c)]);dirty();}}>
+            <Plus size={18}/> Thêm dòng thực phẩm
+          </button>
+          {["receipt","photo"].includes(method) && <label className="check-label"><input type="checkbox" checked={ack} onChange={e=>setAck(e.target.checked)}/> Đây là một lần mua khác nếu có bản nhập tương tự.</label>}
+          <div className="notice"><Info size={20}/><div>{draft&&!draft.dirty?"Bản nháp đã lưu. ":""}Kho chỉ thay đổi khi bấm Xác nhận nhập kho. Hạn thật có thể để trống nếu chưa biết.</div></div>
+          <div className="button-row">
+            <button className="btn primary" type="submit" name="action" value="confirm"><Check size={20}/> Xác nhận nhập kho</button>
+            <button className="btn secondary" type="submit" name="action" value="draft">{draft?"Cập nhật bản nháp":"Lưu bản nháp"}</button>
           </div>
-          <button
-            className="btn secondary"
-            onClick={() => setHistory(!history)}
-          >
-            <History size={18} /> Bản nháp và lịch sử
-          </button>
-          {history && (
-            <div className="stack">
-              {pending.value?.map((d) => (
-                <div className="row between" key={d.id}>
-                  <div>
-                    {methods.find((m) => m.id === d.method)?.title ?? d.method}
-                    <small className="muted">
-                      {" "}
-                      · {new Date(d.created_at).toLocaleString("vi-VN")} ·{" "}
-                      {d.status === "draft"
-                        ? "Nháp"
-                        : d.status === "confirmed"
-                          ? "Đã nhập"
-                          : "Đã hủy"}
-                    </small>
-                  </div>
-                  {d.status === "draft" && (
-                    <button className="btn small" onClick={() => resume(d)}>
-                      Mở lại
-                    </button>
-                  )}
-                </div>
-              ))}
-              {!pending.value?.length && <Empty />}
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          <button
-            className="text-btn row"
-            onClick={() => {
-              setMethod("");
-              setDraft(null);
-              a.clear();
-            }}
-          >
-            <ChevronLeft size={18} /> Đổi phương thức
-          </button>
-          {["receipt", "photo", "barcode"].includes(method) && (
-            <section className="scan-card">
-              <label className="upload">
-                <ImagePlus size={29} />
-                <b>
-                  {method === "receipt"
-                    ? "Chọn ảnh hóa đơn"
-                    : method === "barcode"
-                      ? "Chụp mã vạch"
-                      : "Chọn ảnh thực phẩm"}
-                </b>
-                <span>Ảnh từ máy hoặc camera điện thoại</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      if (f.size > 12 * 1024 * 1024) {
-                        setStatus("Ảnh tối đa 12 MB.");
-                        return;
-                      }
-                      void (method === "receipt"
-                        ? scanReceipt(f)
-                        : method === "photo"
-                          ? scanPhoto(f)
-                          : scanBarcode(f));
-                    }
-                  }}
-                />
-              </label>
-              {preview && (
-                <img
-                  className="scan-preview"
-                  src={preview}
-                  alt="Ảnh vừa chọn"
-                />
-              )}
-              {status && (
-                <p className="muted" role="status">
-                  {status}
-                </p>
-              )}
-              {method === "receipt" && ocr && (
-                <Field label="Văn bản OCR (có thể sai)">
-                  <textarea
-                    rows={4}
-                    value={ocr}
-                    onChange={(e) => setOcr(e.target.value)}
-                  />
-                </Field>
-              )}
-              {method === "barcode" && (
-                <>
-                  <div className="row">
-                    <input
-                      aria-label="Mã vạch"
-                      placeholder="Nhập 8–14 chữ số"
-                      inputMode="numeric"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
-                    />
-                    <button
-                      className="btn primary"
-                      type="button"
-                      disabled={!/^\d{8,14}$/.test(code) || a.busy}
-                      onClick={() => getBarcode()}
-                    >
-                      Tra mã
-                    </button>
-                  </div>
-                  <label className="upload label-upload">
-                    <ReceiptText size={21} />
-                    <b>Chụp hạn in trên nhãn</b>
-                    <span>Chỉ gợi ý ngày đầy đủ có ghi HSD/EXP.</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f && f.size <= 12 * 1024 * 1024) void scanLabel(f);
-                      }}
-                    />
-                  </label>
-                  {labelText && (
-                    <Field label="OCR nhãn (có thể sai)">
-                      <textarea readOnly rows={3} value={labelText} />
-                    </Field>
-                  )}
-                  {labelDate && (
-                    <div className="notice">
-                      <Info size={18} />
-                      <div>
-                        <b>HSD gợi ý: {dayLabel(labelDate)}</b>
-                        <p>Kiểm tra đúng ngày và lô trên bao bì.</p>
-                        <button
-                          className="btn secondary small"
-                          type="button"
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                "Bạn xác nhận hạn trên nhãn thật của dòng đầu tiên đúng là " +
-                                  dayLabel(labelDate) +
-                                  "?",
-                              )
-                            ) {
-                              setLines((ls) =>
-                                ls.map((l, i) =>
-                                  i === 0
-                                    ? { ...l, actual_expiry_on: labelDate }
-                                    : l,
-                                ),
-                              );
-                              if (draft)
-                                setDraft((d) =>
-                                  d ? { ...d, dirty: true } : d,
-                                );
-                              setLabelDate(null);
-                            }
-                          }}
-                        >
-                          Áp dụng cho dòng đầu tiên
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {lookup?.found && (
-                    <div className="notice">
-                      <div>
-                        <b>{lookup.product_name}</b>
-                        <p>
-                          {lookup.brand} {lookup.package_label}
-                        </p>
-                        <small>
-                          Nguồn: {lookup.source_name}. Không xác định hạn trên
-                          nhãn; hãy chọn đúng thực phẩm trong danh mục.
-                        </small>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-              {photoMatches.length > 0 && (
-                <div className="pills">
-                  {photoMatches.map((m) => (
-                    <span className="pill green" key={m.label}>
-                      {m.label} · {Math.round(m.confidence * 100)}%
-                    </span>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-          {createFood ? (
-            <section className="card inset">
-              <h3>Thêm thực phẩm chưa có trong danh mục</h3>
-              <FoodForm
-                catalog={c}
-                api={api}
-                path={path}
-                onDone={() => {
-                  resource.refresh();
-                  setCreateFood(false);
-                }}
-              />
-            </section>
-          ) : (
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => setCreateFood(true)}
-            >
-              <Plus size={17} /> Thêm tên thực phẩm mới
-            </button>
-          )}
-          <form onSubmit={submit} className="stack">
-            {lines.map((line, i) => (
-              <LineEditor
-                key={i}
-                catalog={c}
-                line={line}
-                lIndex={i}
-                path={path}
-                api={api}
-                shoppingItems={
-                  method === "receipt" ? shopping.value?.items : undefined
-                }
-                onChange={(line) => {
-                  setLines((ls) => ls.map((l, j) => (j === i ? line : l)));
-                  if (draft) setDraft((d) => (d ? { ...d, dirty: true } : d));
-                }}
-                onRemove={
-                  lines.length > 1
-                    ? () => {
-                        setLines((ls) => ls.filter((_, j) => i !== j));
-                        if (draft)
-                          setDraft((d) => (d ? { ...d, dirty: true } : d));
-                      }
-                    : undefined
-                }
-              />
-            ))}
-            <button
-              className="btn secondary"
-              type="button"
-              onClick={() => {
-                setLines((l) => [...l, blankLine(c)]);
-                if (draft) setDraft((d) => (d ? { ...d, dirty: true } : d));
-              }}
-            >
-              <Plus size={18} /> Thêm dòng thực phẩm
-            </button>
-            <Result error={a.error} success={a.success} />
-            <div className="notice">
-              <Info size={20} />
-              <div>
-                Ảnh và mã vạch chỉ hỗ trợ nhận diện. Khi chưa xác nhận, thực
-                phẩm chưa vào kho.{" "}
-                {duplicate.size < lines.length
-                  ? "Có nhiều dòng cùng loại: mỗi dòng là một lô riêng."
-                  : ""}
-              </div>
-            </div>
-            <button className="btn primary" disabled={a.busy}>
-              {draft ? "Cập nhật bản nháp" : "Lưu bản nháp"}
-            </button>
-          </form>
-          {draft && !draft.dirty && (
-            <div className="confirm-area">
-              <p>
-                Bản nháp đã sẵn sàng. Xác nhận sẽ tạo lô thực phẩm và giao dịch
-                nhập.
-              </p>
-              {["receipt", "photo"].includes(method) && (
-                <label className="check-label">
-                  <input
-                    type="checkbox"
-                    checked={ack}
-                    onChange={(e) => setAck(e.target.checked)}
-                  />{" "}
-                  Nếu hệ thống báo bản nhập tương tự, tôi xác nhận đây là lần
-                  mua khác.
-                </label>
-              )}
-              <button className="btn dark" disabled={a.busy} onClick={confirm}>
-                <Check size={20} /> Xác nhận nhập kho
-              </button>
-              <button
-                className="text-btn danger-text"
-                onClick={() =>
-                  void a.run(async () => {
-                    await api(path + "/intake-batches/" + draft.id, {
-                      method: "DELETE",
-                    });
-                    setDraft(null);
-                    setMethod("");
-                  }, "Đã hủy bản nháp.")
-                }
-              >
-                Hủy bản nháp
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </Modal>
-  );
+        </fieldset>
+        <Result error={a.error} success={a.success}/>
+      </form>
+      {draft&&<button className="text-btn danger-text" disabled={a.busy} onClick={()=>void a.run(async()=>{
+        await api(path+"/intake-batches/"+draft.id,{method:"DELETE"});setDraft(null);setLines([blankLine(c)]);setMethod("manual");setAck(false);key.current=crypto.randomUUID();if(history)pending.refresh();
+      },"Đã hủy bản nháp.")}>Hủy bản nháp</button>}
+    </>}
+  </Modal>;
+}
+const categoryIcon:Record<string,string>={"Rau củ":"🥬","Trái cây":"🍎","Thịt và cá":"🍗","Trứng và sữa":"🥛","Ngũ cốc và đồ khô":"🌾","Gia vị":"🧂","Đồ uống":"🥤","Thực phẩm đông lạnh":"🧊"};
+export function FoodCover({food,api,path,className=""}:{food:Row;api:Api;path:string;className?:string}) {
+  const [pic,setPic]=useState(""),[visible,setVisible]=useState(false);
+  const outer=useRef<HTMLDivElement>(null);
+  const fid=food.food_id??food.id;
+  const name=String(food.food_name??food.name??"Thực phẩm");
+  useEffect(()=>{
+    if(!outer.current||!("IntersectionObserver" in window)){setVisible(true);return;}
+    const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){setVisible(true);observer.disconnect();}},{rootMargin:"150px"});
+    observer.observe(outer.current);return()=>observer.disconnect();
+  },[]);
+  useEffect(()=>{
+    let active=true;setPic("");
+    if(visible&&fid&&food.has_image)api(path+"/foods/"+fid+"/image").then((x:FoodImage)=>{if(active&&x.mime_type==="image/png")setPic("data:image/png;base64,"+x.data);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[fid,food.has_image,api,path,visible]);
+  const staticPic=!food.food_space_id&&!food.space_id?imageFor(name):null;
+  return <div ref={outer} className={"cover "+className}>
+    {pic?<img src={pic} alt={name} loading="lazy"/>:
+      staticPic?<img src={"/foods/"+staticPic+".webp"} alt={`Ảnh minh họa ${name}`} loading="lazy"/>:
+      <div className="cover-fallback food-category-fallback"><span aria-hidden="true">{categoryIcon[food.category]??"🛒"}</span><small>Minh họa nhóm {food.category??"thực phẩm"}</small></div>}
+  </div>;
+}
+function ChangeFoodImage({food,api,path,refresh}:{food:Row;api:Api;path:string;refresh:()=>void}){
+  const [image,setImage]=useState<FoodImage|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const a=useAction();
+  return <section className="card inset stack small-stack">
+    <h3>Ảnh thực phẩm</h3>
+    <FoodCover food={food} api={api} path={path}/>
+    <FoodImageInput image={image} onChange={setImage} busy={busy} onBusy={setBusy} onError={setError}/>
+    <div className="button-row">
+      <button type="button" className="btn small primary" disabled={!image||busy||a.busy} onClick={()=>void a.run(async()=>{
+        await api(path+"/foods/"+food.food_id+"/image",{method:"PUT",body:{image}});setImage(null);refresh();
+      },"Đã cập nhật ảnh.")}>Lưu ảnh</button>
+      {food.has_image && <button type="button" className="btn small secondary" disabled={busy||a.busy} onClick={()=>void a.run(async()=>{
+        await api(path+"/foods/"+food.food_id+"/image",{method:"PUT",body:{image:null}});setImage(null);refresh();
+      },"Đã xóa ảnh riêng.")}>Xóa ảnh riêng</button>}
+    </div>
+    <Result error={error||a.error} success={a.success}/>
+  </section>;
 }
 export function Pantry(p: PageProps) {
   const { api, space, onIntake } = p;
@@ -1089,7 +646,7 @@ export function Pantry(p: PageProps) {
   const lots: Row[] = data.lots;
   const filtered = summary.filter(
     (f) =>
-      f.food_name.toLowerCase().includes(search.toLowerCase()) &&
+      normalizeName(f.food_name).includes(normalizeName(search)) &&
       (cat === "Tất cả" || f.category === cat) &&
       (filter === "all" ||
         (filter === "near" &&
@@ -1156,20 +713,19 @@ export function Pantry(p: PageProps) {
                 key={f.food_id}
                 onClick={() => setSelected(f.food_id)}
               >
-                <Cover name={f.food_name} />
+                <FoodCover food={f} api={api} path={path} />
                 <div className="food-content">
                   <span className="eyebrow">{f.category}</span>
                   <h3>{f.food_name}</h3>
                   <strong>
                     <Qty
-                      qty={f.total_qty}
-                      unit={f.unit_symbol}
+                      {...displayQuantity(f.total_qty,f.unit_symbol)}
                       estimated={Number(f.estimated_total_qty) > 0}
                     />
                   </strong>
                   <small>
                     {fl.length} lô · có thể dùng theo dữ liệu:{" "}
-                    {number(f.available_qty)} {f.unit_symbol}
+                    {number(displayQuantity(f.available_qty,f.unit_symbol).qty)} {displayQuantity(f.available_qty,f.unit_symbol).unit}
                   </small>
                   <div className="pills">{fl[0] && <Expiry lot={fl[0]} />}</div>
                 </div>
@@ -1265,6 +821,7 @@ function LotDialog({
   const [selected, setSelected] = useState<Row | null>(null),
     [mode, setMode] = useState("consume"),
     [amount, setAmount] = useState(""),
+    [amountUnit, setAmountUnit] = useState(food.unit_symbol),
     [reason, setReason] = useState(""),
     [estimate, setEstimate] = useState(false),
     [allow, setAllow] = useState(false),
@@ -1283,6 +840,7 @@ function LotDialog({
     setNote(l.reference_note ?? "");
     setMode("consume");
     setAmount("");
+    setAmountUnit(food.unit_symbol);
     setReason("");
     setAllow(false);
     key.current = crypto.randomUUID();
@@ -1295,11 +853,12 @@ function LotDialog({
       wide
     >
       <div className="stack">
+        {canWrite && food.food_space_id && <ChangeFoodImage food={food} api={api} path={path} refresh={refresh}/>}
         {lots.map((l) => (
           <div className="lot-row" key={l.id}>
             <div>
               <b>
-                {number(l.remaining_qty)} {l.unit_symbol}
+                {number(displayQuantity(l.remaining_qty,l.unit_symbol).qty)} {displayQuantity(l.remaining_qty,l.unit_symbol).unit}
                 {l.is_estimated ? " (ước tính)" : ""}
               </b>
               <p>
@@ -1447,7 +1006,7 @@ function LotDialog({
                       key: key.current,
                       body: {
                         lot_id: selected.id,
-                        delta: Number(amount) * (mode === "increase" ? 1 : -1),
+                        delta: Math.round(Number(amount) * Number(catalog.units.find(u=>u.symbol===amountUnit)?.factor_to_base??1)*1e6)/1e6 * (mode === "increase" ? 1 : -1),
                         kind: mode === "increase" ? "adjust" : mode,
                         reason,
                         is_estimated: estimate,
@@ -1458,21 +1017,18 @@ function LotDialog({
                   }, "Đã lưu giao dịch kho.");
                 }}
               >
-                <Field label={`Lượng (${food.unit_symbol})`}>
-                  <input
-                    required
-                    type="number"
-                    min="0.000001"
-                    step="0.000001"
-                    max={
-                      mode === "increase"
-                        ? undefined
-                        : Number(selected.remaining_qty)
-                    }
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                </Field>
+                <div className="form-grid">
+                  <Field label="Lượng">
+                    <input required type="number" inputMode="decimal" min="0.000001" step="any"
+                      max={mode==="increase"?undefined:Number(selected.remaining_qty)/Number(catalog.units.find(u=>u.symbol===amountUnit)?.factor_to_base??1)}
+                      value={amount} onChange={e=>setAmount(e.target.value)}/>
+                  </Field>
+                  <Field label="Đơn vị">
+                    <select value={amountUnit} onChange={e=>setAmountUnit(e.target.value)}>
+                      {catalog.units.filter(u=>u.dimension===catalog.units.find(b=>b.symbol===food.unit_symbol)?.dimension).map(u=><option key={u.id} value={u.symbol}>{u.symbol}</option>)}
+                    </select>
+                  </Field>
+                </div>
                 <Field label="Lý do thay đổi">
                   <input
                     required

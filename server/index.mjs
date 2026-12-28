@@ -22,7 +22,7 @@ let db,
 if (demo) {
   config.supabaseUrl = null;
   config.anonKey = null;
-  config.geminiKey = null;
+  if (!config.geminiTestMode) config.geminiKey = null;
   config.vapidPrivateKey = null;
   config.vapidPublicKey = null;
   config.storageKey = null;
@@ -40,14 +40,34 @@ if (demo) {
   db = await localDb({ authUsers: localUsers });
   workerDb = { tx: (fn) => db.tx(fn, "bep_nha_worker") };
 } else {
-  assertPublicAuthConfig(config);
+  try {
+    assertPublicAuthConfig(config);
+  } catch (e) {
+    console.error("Cấu hình Supabase chưa hợp lệ. Hãy chạy npm run check:config.", e.message);
+    process.exit(1);
+  }
   try {
     db = await liveDb(config.databaseUrl, config.setRole);
+    try {
+      const version = await db.tx(c => one(c, "SELECT schema_version_v11() AS version"));
+      if (version?.version !== 11) throw Error("Unexpected schema version");
+    } catch {
+      await db.close();
+      throw Object.assign(Error("Database schema v1.1 migration is required"), { code: "SCHEMA_V11_REQUIRED" });
+    }
   } catch (e) {
     console.error(
       "Không thể kết nối PostgreSQL bằng tài khoản backend hạn chế. Kiểm tra cấu hình/TLS/quyền và mạng.",
       e.code ?? "DATABASE_INIT",
     );
+    if (["SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"].includes(e.code))
+      console.error("Tải CA chính thức của Supabase, lưu vào thư mục dự án và đặt DATABASE_CA_FILE. Không tắt TLS.");
+    if (["ENOTFOUND", "EAI_AGAIN", "DATABASE_PLACEHOLDER"].includes(e.code))
+      console.error("Kiểm tra host Session pooler chính xác (Connect → Direct → Session pooler), rồi chạy npm run check:config.");
+    if (e.code === "SCHEMA_V11_REQUIRED")
+      console.error("CSDL chưa nâng lên v1.1. Chạy migration 07–10 theo README trước khi chạy bản này; không chạy lại 01–06.");
+    if (e.code === "28P01")
+      console.error("Kiểm tra mật khẩu login SQL giới hạn và percent-encode nếu có ký tự đặc biệt; không dùng postgres.");
     process.exit(1);
   }
   if (config.workerUrl)

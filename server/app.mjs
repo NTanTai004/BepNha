@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { authMiddleware } from "./auth.mjs";
 import { routes } from "./routes.mjs";
+import { geminiEnabled } from "./ai-chat.mjs";
 import { makeStorage } from "./storage.mjs";
 import { errors, HttpError } from "./validation.mjs";
 import { assertPublicAuthConfig, isVapidPublicKey } from "./security.mjs";
@@ -72,7 +73,7 @@ export function createApp({ db, config, localUsers, notify }) {
       anonKey: localUsers ? null : config.anonKey ?? null,
       demo: Boolean(localUsers),
       dataSource: db.mode,
-      geminiEnabled: Boolean(config.geminiKey),
+      geminiEnabled: geminiEnabled(config),
       pushEnabled: Boolean(config.pushConfigured && config.workerEnabled),
       vapidPublicKey: config.pushConfigured && isVapidPublicKey(config.vapidPublicKey)
         ? config.vapidPublicKey : null,

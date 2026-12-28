@@ -32,36 +32,36 @@ SELECT f.id,v.alias FROM (VALUES
 ) AS v(food_name,alias) JOIN foods f ON f.name=v.food_name AND f.space_id IS NULL;
 
 INSERT INTO recipes(id,name,visibility,source,validation_status,base_servings,cook_minutes) VALUES
- ('40000000-0000-0000-0000-000000000001','Cơm gà rau củ','public','seed','draft',2,35),
- ('40000000-0000-0000-0000-000000000002','Canh rau củ','public','seed','draft',2,20),
- ('40000000-0000-0000-0000-000000000003','Trứng sốt cà chua','public','seed','draft',2,15);
+ ('40000000-0000-4000-8000-000000000001','Cơm gà rau củ','public','seed','draft',2,35),
+ ('40000000-0000-4000-8000-000000000002','Canh rau củ','public','seed','draft',2,20),
+ ('40000000-0000-4000-8000-000000000003','Trứng sốt cà chua','public','seed','draft',2,15);
 
 INSERT INTO recipe_ingredients(recipe_id,food_id,quantity_base,optional)
 SELECT v.recipe_id::uuid,f.id,v.qty,v.optional
 FROM (VALUES
- ('40000000-0000-0000-0000-000000000001','Gạo trắng',250::numeric,false),
- ('40000000-0000-0000-0000-000000000001','Thịt gà',200,false),
- ('40000000-0000-0000-0000-000000000001','Cà rốt',100,false),
- ('40000000-0000-0000-0000-000000000001','Rau cải',100,false),
- ('40000000-0000-0000-0000-000000000001','Dầu ăn',10,true),
- ('40000000-0000-0000-0000-000000000002','Cà rốt',100,false),
- ('40000000-0000-0000-0000-000000000002','Rau cải',150,false),
- ('40000000-0000-0000-0000-000000000002','Muối',2,true),
- ('40000000-0000-0000-0000-000000000003','Trứng gà',4,false),
- ('40000000-0000-0000-0000-000000000003','Cà chua',250,false),
- ('40000000-0000-0000-0000-000000000003','Dầu ăn',10,true)
+ ('40000000-0000-4000-8000-000000000001','Gạo trắng',250::numeric,false),
+ ('40000000-0000-4000-8000-000000000001','Thịt gà',200,false),
+ ('40000000-0000-4000-8000-000000000001','Cà rốt',100,false),
+ ('40000000-0000-4000-8000-000000000001','Rau cải',100,false),
+ ('40000000-0000-4000-8000-000000000001','Dầu ăn',10,true),
+ ('40000000-0000-4000-8000-000000000002','Cà rốt',100,false),
+ ('40000000-0000-4000-8000-000000000002','Rau cải',150,false),
+ ('40000000-0000-4000-8000-000000000002','Muối',2,true),
+ ('40000000-0000-4000-8000-000000000003','Trứng gà',4,false),
+ ('40000000-0000-4000-8000-000000000003','Cà chua',250,false),
+ ('40000000-0000-4000-8000-000000000003','Dầu ăn',10,true)
 ) AS v(recipe_id,food_name,qty,optional) JOIN foods f ON f.name=v.food_name AND f.space_id IS NULL;
 
 INSERT INTO recipe_steps(recipe_id,step_no,instruction) VALUES
- ('40000000-0000-0000-0000-000000000001',1,'Vo gạo, nấu cơm theo cách phù hợp.'),
- ('40000000-0000-0000-0000-000000000001',2,'Sơ chế riêng thịt gà và rau củ; nấu thịt chín hoàn toàn.'),
- ('40000000-0000-0000-0000-000000000001',3,'Chế biến rau củ, trình bày cùng cơm và thịt gà.'),
- ('40000000-0000-0000-0000-000000000002',1,'Rửa và cắt nhỏ rau củ.'),
- ('40000000-0000-0000-0000-000000000002',2,'Nấu rau củ cùng nước cho chín, nêm theo khẩu vị.'),
- ('40000000-0000-0000-0000-000000000003',1,'Rửa cà chua, cắt nhỏ; đánh trứng.'),
- ('40000000-0000-0000-0000-000000000003',2,'Nấu cà chua cùng trứng đến khi chín hoàn toàn; nêm theo khẩu vị.');
+ ('40000000-0000-4000-8000-000000000001',1,'Vo gạo, nấu cơm theo cách phù hợp.'),
+ ('40000000-0000-4000-8000-000000000001',2,'Sơ chế riêng thịt gà và rau củ; nấu thịt chín hoàn toàn.'),
+ ('40000000-0000-4000-8000-000000000001',3,'Chế biến rau củ, trình bày cùng cơm và thịt gà.'),
+ ('40000000-0000-4000-8000-000000000002',1,'Rửa và cắt nhỏ rau củ.'),
+ ('40000000-0000-4000-8000-000000000002',2,'Nấu rau củ cùng nước cho chín, nêm theo khẩu vị.'),
+ ('40000000-0000-4000-8000-000000000003',1,'Rửa cà chua, cắt nhỏ; đánh trứng.'),
+ ('40000000-0000-4000-8000-000000000003',2,'Nấu cà chua cùng trứng đến khi chín hoàn toàn; nêm theo khẩu vị.');
 
 -- Validated here means data completeness/structure, not guaranteed nutrition/allergy safety.
 UPDATE recipes SET validation_status='validated'
- WHERE id IN ('40000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000003');
+ WHERE id IN ('40000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000003');
 COMMIT;

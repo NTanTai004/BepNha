@@ -239,7 +239,7 @@ BEGIN
     ck:=gen_random_uuid();
     msg0:=send_chat_message(room,owner_id,ck,'Trước khi Minh tham gia',NULL,
       jsonb_build_object('object_key','private/demo-only.jpg','mime_type','image/jpeg','bytes',2048),
-      jsonb_build_object('recipe_id','40000000-0000-0000-0000-000000000001','snapshot',jsonb_build_object('title','Cơm gà')));
+      jsonb_build_object('recipe_id','40000000-0000-4000-8000-000000000001','snapshot',jsonb_build_object('title','Cơm gà')));
     PERFORM set_chat_pin(room,owner_id,msg0,true);
     PERFORM set_chat_reaction(room,lan,msg0,'👍',true);
     PERFORM pg_temp.ok(send_chat_message(room,owner_id,ck,'Retry ignored')=msg0,'Chat retry deduplicated by room, sender, client key');

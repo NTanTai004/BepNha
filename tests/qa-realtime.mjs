@@ -18,7 +18,7 @@ const subscribe=(s,space)=>new Promise((resolve,reject)=>s.timeout(3000).emit('c
 try{
  let ready=false;for(let i=0;i<450;i++){if(child.exitCode!==null)break;try{const r=await fetch(base+'/api/health');if(r.ok){ready=true;break}}catch{}await sleep(200)}assert.ok(ready,'server process did not start: '+log.slice(-400));
  users=(await(await fetch(base+'/api/config')).json()).demoUsers;assert.equal(users.length,3);await req('/me',0);await req('/me',1);await req('/me',2);let profile=await req('/me',1);
- space=(await req('/spaces',0,{method:'POST',body:{kind:'household',name:'QA sockets'}})).id;path='/spaces/'+space;
+ const personal=(await req('/spaces',0)).find(x=>x.kind==='personal').id;space=(await req('/spaces',0,{method:'POST',body:{kind:'household',name:'QA sockets',convert_space_id:personal,confirm_share:true}})).id;assert.equal(space,personal);path='/spaces/'+space;
  const inv=await req(path+'/invitations',0,{method:'POST',body:{email:users[1].email,role:'member'}});await req('/invitations/accept',1,{method:'POST',body:{token:inv.token}});
  let sa,sb,sc;
  await outcome('RT-01','Actual socket handshake rejects invalid token; nonmember subscription denied',async()=>{await connect('invalid',false);sa=await connect(users[0].token);sb=await connect(users[1].token);sc=await connect(users[2].token);assert.equal((await subscribe(sa,space)).ok,true);assert.equal((await subscribe(sb,space)).ok,true);assert.equal((await subscribe(sc,space)).ok,false);});

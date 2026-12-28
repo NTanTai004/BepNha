@@ -1,36 +1,37 @@
-# Bếp Nhà 🥬
+# Bếp Nhà 🥬 — v1.1
 
-**Ứng dụng quản lý thực phẩm và hỗ trợ đề xuất thực đơn thông minh cho cá nhân, hộ gia đình.**
+**Ứng dụng quản lý thực phẩm và gợi ý thực đơn thông minh cho cá nhân, gia đình.**
 
-Một căn bếp chung, nơi mọi người biết đang có gì, nên dùng gì trước, hôm nay nấu món nào và cần mua thêm những gì. Giao diện tiếng Việt, mobile-first, phong cách gia đình ấm áp được xây dựng theo thiết kế v0.4.1 đã duyệt; cơ sở dữ liệu theo thiết kế kỹ thuật v0.5.
+Một căn bếp chung, nơi người dùng biết đang có gì, món nào phù hợp, hôm nay nấu gì và cần mua gì. Giao diện tiếng Việt, responsive PWA theo thiết kế đã duyệt.
 
-## Công nghệ và cấu trúc
+## Bản v1.1: sau nghiệm thu thực tế
 
-- React 19 + TypeScript + Vite; responsive PWA, một mã nguồn desktop/điện thoại.
-- Express REST (Node.js), Socket.IO; kiểm tra input bằng Zod. Frontend **không** trực tiếp đọc/ghi schema dữ liệu.
-- Supabase Cloud PostgreSQL, schema riêng `bep_nha`, 46 bảng và 101 khóa ngoại. Auth email/mật khẩu, xác minh email và đặt lại mật khẩu qua Supabase Auth.
-- Nhập thực phẩm hỗ trợ Tesseract.js (OCR tiếng Việt/Anh, asset cùng origin), ZXing + danh mục barcode/Open Food Facts, TensorFlow.js COCO-SSD nhận diện một số loại thực phẩm ngay trên thiết bị.
-- Thuật toán xếp hạng món từ tồn kho, lượng cần theo khẩu phần, chi phí lô đã biết và mục tiêu; tùy chọn Gemini giải thích hội thoại và đề xuất công thức nháp khi có khóa/đồng ý gửi dữ liệu. Chế độ thuật toán chạy miễn phí mà không cần dịch vụ AI sinh văn bản.
+- Nhập nhanh nhiều thực phẩm, tìm hoặc thêm tên mới, đơn vị g/kg, ml/l, cái/quả, số lượng chính xác hoặc ước tính, hạn thật hoặc mốc tham khảo; xác nhận mới ghi kho. Ảnh riêng được thu nhỏ/lưu theo kho, có hình minh họa theo nhóm nếu chưa có ảnh.
+- Chủ động **rút ba phương thức nhập tự động bằng hóa đơn, barcode và ảnh món ăn khỏi giao diện nhập kho** vì chưa đạt mục đích thực tế; không nhận diện bừa hoặc tự ghi lượng/hạn. OCR vẫn dùng cho ảnh văn bản công thức. Không cần tải model nhận diện món khi build bản này.
+- Sửa lỗi ba ID công thức mẫu không hợp lệ; thay bằng dữ liệu mẫu cấu trúc có UUID hợp lệ. Công thức người dùng có thể chỉnh sửa/ẩn, chọn nhiều nguyên liệu; nhập bản nháp từ văn bản, URL công thức công khai hỗ trợ và ảnh OCR để người dùng kiểm tra. Công thức riêng giữ phạm vi quyền. Có bảo toàn snapshot thực đơn lịch sử.
+- Luồng gợi ý → thực đơn ngày/tuần → thiếu nguyên liệu → checklist mua sắm → xác nhận nấu có FEFO; chọn nhiều mục tại những bước cần chọn nhiều.
+- Người dùng chính có thể **chuyển kho cá nhân thành kho gia đình chung** với cùng ID và dữ liệu, xác nhận trước khi chia sẻ. Thành viên được mời không tự chia sẻ kho cá nhân của họ. Chat riêng theo nhóm, chỉ thấy tin từ lần tham gia hiện tại. Sở thích/dị ứng và AI riêng theo tài khoản. Không có giao diện/quyền quản trị toàn hệ thống dành cho người dùng.
+- Trợ lý AI có chế độ thuật toán nội bộ và tích hợp Gemini sinh văn bản tự do dành cho kiểm thử phát triển có điều kiện. Không gửi kho thực tế/nội dung chat nhóm, không tự thực hiện thay đổi. Xem [điều kiện và cách thử Gemini](docs/GEMINI_DEVELOPER_TEST.md).
+- Bổ sung kiểm tra cấu hình trước khi chạy: không chấp nhận URL mẫu, key quản trị; thông báo lỗi Auth/SSL rõ hơn. SQL/TLS luôn kiểm tra chứng thư.
+
+## Công nghệ
+
+- React + TypeScript + Vite, Node.js từ 22.18, Express REST, Socket.IO, Zod, PWA.
+- Supabase Cloud PostgreSQL, schema riêng `bep_nha`: 46 bảng, RLS cho toàn bộ bảng; dữ liệu qua backend giới hạn quyền. Supabase Auth email/mật khẩu, xác minh và đặt lại mật khẩu; không bật Data API.
+- PGlite cho demo cục bộ và SQL/API test; PostgreSQL native cho TLS, persistence và concurrency độc lập. PWA chỉ cache tài nguyên tĩnh, không cache kho/token/tin nhắn.
+- Tesseract.js OCR tiếng Việt/Anh xử lý ảnh công thức trên thiết bị. URL công thức được kiểm tra an toàn và không hỗ trợ mọi website.
 
 ```text
-src/                    React/TypeScript: màn hình, forms, API client
-server/                 Express + kiểm tra JWT; routes nghiệp vụ; worker; storage
-  db.mjs                Pool PostgreSQL giới hạn quyền + PGlite cục bộ
-  recommendations.mjs   Thuật toán chấm điểm/đủ-ước tính-thiếu
-  routes.mjs            API v1, giao dịch nghiệp vụ
-  worker.mjs            Nhắc hạn, dưới ngưỡng, thực đơn, fan-out thông báo
-  storage.mjs           Tệp riêng và kiểm tra quyền tải xuống
+src/                    Màn hình React, forms, client API
+server/                 REST, Auth, nghiệp vụ, worker, storage
+database/               Schema, hàm SQL, migration và test SQL
 public/                 Logo, manifest, service worker, ảnh minh họa
-scripts/prepare-ocr.mjs Asset OCR tái tạo từ package-lock
-scripts/prepare-photo.mjs Model COCO-SSD: tải bản đã ghim SHA-256 cho cùng origin
-database/              Schema, hàm nghiệp vụ, dữ liệu tham chiếu, SQL tests
-tests/                 Unit, HTTP, Socket.IO, browser, smoke tests
-docs/                  Tài liệu kết nối, kiểm thử và nguồn tham khảo
+scripts/                Chuẩn bị OCR, kiểm tra cấu hình
+tests/                  Unit, SQL, HTTP, Socket.IO, browser, nâng cấp
+docs/                   Tài liệu kết nối và nghiệm thu
 ```
 
-## 1. Chạy thử độc lập (không cần tài khoản, không cần dữ liệu thật)
-
-Yêu cầu Node.js từ 22.18, npm, trình duyệt. Clone repository; có thể dùng GitHub Codespaces (kiểm tra hạn mức miễn phí của tài khoản) hoặc máy cá nhân.
+## 1. Chạy demo độc lập (không cần DB hoặc key)
 
 ```bash
 npm ci
@@ -38,68 +39,74 @@ npm run build
 BEPNHA_LOCAL_DEMO=1 npm start
 ```
 
-Mở <http://127.0.0.1:3000>. Chọn một trong ba tài khoản thử cục bộ, nhập các loại thực phẩm, mời thành viên bằng đúng email thử được hiển thị. Dữ liệu được ghi vào PostgreSQL/PGlite với overlay quyền thực, **không** phải dữ liệu Supabase Cloud; chế độ này tạo dữ liệu riêng trong bộ nhớ và sẽ mất khi khởi động lại. Chỉ cho phép máy chủ demo bind loopback; không dùng demo auth với DB thật hay tài khoản thật, không đặt `NODE_ENV=production` cho demo. Trên Windows PowerShell:
+Windows PowerShell:
 
 ```powershell
-$env:BEPNHA_LOCAL_DEMO = '1'
-npm start
+npm.cmd ci
+npm.cmd run build
+$env:BEPNHA_LOCAL_DEMO='1'
+npm.cmd start
 ```
 
-Để phát triển UI và API cùng lúc: `BEPNHA_LOCAL_DEMO=1 npm run dev`, mở cổng Vite 5173. `npm run build` tự chuẩn bị ngôn ngữ OCR từ npm, không cần gửi ảnh hóa đơn lên máy chủ để OCR. Không chạy riêng Vite khi API chưa chạy.
+Mở http://127.0.0.1:3000, chọn một tài khoản thử. Demo lưu dữ liệu trong bộ nhớ, mất khi dừng server. Chỉ chạy loopback, không dùng demo auth với dữ liệu/tài khoản thật. Không chạy demo với `NODE_ENV=production`.
 
-## 2. Chạy với Supabase Cloud
+Phát triển frontend và backend đồng thời với biến demo thích hợp: `npm run dev`, mở Vite localhost:5173. Không chỉ chạy Vite khi backend chưa chạy.
 
-**Không chạy lại 01–04 trên dự án đã triển khai schema.** Các file migration là nguồn tái tạo DB từ project Supabase mới/chưa có schema `bep_nha`; xem [tài liệu kết nối Cloud](docs/CLOUD_DATABASE.md).
+## 2. Chạy thật với Supabase Cloud
 
-1. Kiểm tra Supabase đã chạy migrations `01_schema.sql`, `02_functions.sql`, `03_supabase.sql`, `04_catalog_seed.sql`; `06_verified_storage_reference.sql` bổ sung mốc tham khảo tùy điều kiện. `05_cloud_smoke.sql` dành cho cơ sở dữ liệu mới trước khi nạp dữ liệu riêng/06. Không chạy `90_demo_seed.sql` trên Cloud đang dùng thật.
-2. Cấu hình riêng login backend và worker kế thừa đúng `bep_nha_backend` và `bep_nha_worker`. Không dùng mật khẩu quản trị hoặc cấp Data API/RPC public để đi đường tắt. Máy chạy backend cần outbound TCP tới PostgreSQL qua pooler/direct và HTTPS tới Supabase Auth. Pool sử dụng TLS với kiểm chứng chứng thư, giới hạn 3 kết nối mỗi vai trò. Tải CA chính thức của Supabase từ Database Settings và cấu hình `DATABASE_CA_FILE` nếu gặp lỗi chứng thư; không tắt kiểm tra TLS.
-3. Copy `.env.example` thành `.env` riêng hoặc dùng secret variables của host. Đặt `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`; tùy chọn `WORKER_DATABASE_URL`. Không dùng `VITE_*` cho khóa bí mật. `SUPABASE_ANON_KEY` là publishable/anon cho Auth; không phải khóa quản trị. Server tự đọc `.env`, `.env.database`, `.env.local`; tất cả trừ `.env.example` bị Git ignore.
-4. Kiểm tra URL Redirect và Site URL trong Supabase Auth theo địa chỉ web thật. Hosted email sender mặc định có giới hạn/người nhận thử nghiệm; thiết lập SMTP hợp lệ khi cần mở rộng. Không vô hiệu hóa xác minh email chỉ để qua kiểm thử. Chạy `npm ci`, `npm run build`, `npm start` với **không** có `BEPNHA_LOCAL_DEMO` hay `LOCAL_TEST_MODE`.
-5. Mở `/api/health` để kiểm tra nguồn dữ liệu. Kỳ vọng `{"status":"ok","database":"supabase"}` khi ứng dụng thực sự kết nối. Nếu DB/Auth không khả dụng, server không tự chuyển sang demo. Đăng nhập bằng tài khoản đã xác minh email và kiểm tra nhập/xuất, kho chung, nhắc việc.
+**Nếu đã có CSDL v1.0.1: không chạy lại các migration 01–06.** Sao lưu theo khả năng của project trước khi nâng cấp và áp dụng đúng thứ tự:
 
-Trong Docker: `docker compose up --build` (chuẩn bị `.env` trước). Mặc định server local bind `127.0.0.1`; trên host đã có HTTPS/auth/proxy, đặt `HOST=0.0.0.0`, `NODE_ENV=production` và bật firewall/host phù hợp. Không publish server demo.
+```text
+07_v11_recipes.sql
+08_v11_food_images.sql
+09_v11_household.sql
+10_v11_schema_ready.sql
+```
 
-### Tích hợp tùy chọn
+Migration không tự chuyển kho cá nhân của người dùng thành kho chung. Chủ kho thực hiện qua xác nhận trong giao diện. Migration 07 sửa công thức mẫu và bảo vệ lịch sử, 08 thêm ảnh riêng, 09 chuẩn bị chuyển nhóm và thu hồi quyền admin không cần thiết, 10 xác nhận hoàn thành. Backend v1.1 chạy Cloud sẽ dừng rõ ràng nếu chưa có marker schema v1.1.
 
-| Tích hợp | Không cấu hình | Khi cấu hình đúng |
-|---|---|---|
-| Gemini | Trợ lý dùng kết quả thuật toán theo mục tiêu/khẩu phần, không giả là LLM | `GEMINI_API_KEY`, `GEMINI_MODEL`; chỉ gửi câu hỏi + dữ liệu tối thiểu khi người dùng chọn cho phép; hỗ trợ bản nháp công thức cấu trúc đã kiểm tra danh mục/đơn vị/lượng. Không gửi lịch sử chat nhóm, không tự lưu |
-| Tệp chat | Demo lưu tệp private cục bộ; Cloud tắt upload khi chưa có storage | Bucket Supabase Storage **private**, `SUPABASE_STORAGE_BUCKET`, `SUPABASE_STORAGE_SERVICE_KEY` server-side; hoặc một thư mục máy chủ private có volume bền vững `STORAGE_DIRECTORY`. Ảnh chỉ qua API kiểm tra lại quyền hiện tại |
-| Worker | Cảnh báo trong dashboard tính trực tiếp theo lô; lịch nhắc riêng chưa chạy nếu thiếu worker | `WORKER_DATABASE_URL`, worker mỗi phút tạo thông báo dedupe. Chat fan-out dùng hàm quyền, không đọc raw history |
-| Web Push | Thông báo trong app (nếu worker chạy) | VAPID public/private + `VAPID_SUBJECT`, HTTPS/PWA, permission thiết bị. iOS tùy phiên bản và phải cài PWA; không tuyên bố đã nhận thông báo khi chưa thử thiết bị thật |
+Với **dự án Supabase mới**, áp dụng 01_schema, 02_functions, 03_supabase, 04_catalog_seed, sau đó 05_cloud_smoke (SELECT-only kiểm tra fresh install) nếu muốn kiểm tra, 06_verified_storage_reference và 07–10. Không chạy seed demo 90 trên Cloud.
 
-OCR có thể đọc sai dấu tiếng Việt, số, đơn vị; parser chỉ đề xuất trường rõ, tất cả dòng phải kiểm tra. Barcode thường chỉ chứa mã sản phẩm, không có hạn dùng lô. Có chế độ OCR nhãn riêng, chỉ đề xuất ngày đầy đủ đi sau HSD/EXP và cần xác nhận nhãn thật. Open Food Facts là nguồn cộng đồng; kết quả chỉ gợi ý tên/nhãn, không tự ghi kho. COCO-SSD dùng trọng số công khai đã ghim mã kiểm tra và tải cùng origin lúc build; ảnh xử lý trên thiết bị. Chỉ hỗ trợ một số nhóm như chuối, táo, cam, cà rốt, bánh; không có ước lượng khối lượng/hạn. [Nhận diện ảnh](docs/PHOTO_RECOGNITION.md).
+1. Bảo đảm login backend kế thừa `bep_nha_backend` và worker tùy chọn kế thừa `bep_nha_worker`; không dùng postgres/service_role để chạy app.
+2. Chép `.env.example` thành `.env`, giữ template sạch. Đặt `SUPABASE_URL`, `SUPABASE_ANON_KEY` công khai, `DATABASE_URL` giới hạn quyền. Tùy chọn worker. Dùng đúng Session pooler 5432, TLS kiểm chứng CA chính thức với `DATABASE_CA_FILE`. Không commit bí mật và không tắt TLS.
+3. Cấu hình Auth Site URL/Redirect URL chính xác; trên Windows localhost app mặc định là `http://127.0.0.1:3000`. Supabase SMTP mặc định giới hạn người nhận và số lần gửi. Có thể dùng riêng tài khoản test Auto Confirm cho nghiệm thu nghiệp vụ, không tắt email verification toàn hệ thống.
+4. Chạy npm ci, npm run build, npm run check:config (chỉ kiểm tra hình thức và không in mật khẩu), npm start. Xóa biến demo trước khi chạy thật.
+5. Kiểm tra http://127.0.0.1:3000/api/health trả `{"status":"ok","database":"supabase"}`. Sau đó test đăng nhập, nhập và lưu dữ liệu sau khi restart.
 
-## 3. Quy tắc nghiệp vụ đã bảo vệ
+Hướng dẫn cụ thể: [Windows v1.1](docs/WINDOWS_SETUP_V11.md), [CSDL Cloud](docs/CLOUD_DATABASE.md), [công thức](docs/RECIPES_V11.md), [nhóm](docs/V11_HOUSEHOLD.md).
 
-- Nháp nhập không tăng kho; xác nhận sau khi review, chống lặp bằng request UUID. Cùng món có thể có nhiều lô và ngày riêng.
-- Lượng ước tính được phân biệt. Hạn thật ghi trên nhãn, mốc tham khảo, chưa rõ ngày được biểu diễn khác nhau; không quảng cáo mốc là hạn thật hoặc lời bảo đảm an toàn.
-- FEFO ưu tiên lô đủ điều kiện có ngày sớm hơn. Chọn món, lập thực đơn, tick checklist không trừ/tăng kho. Chỉ xác nhận lượng dùng/mua thật mới chuyển tồn và ghi ledger bất biến. Không trừ một phần nếu thiếu.
-- `no_purchase` là điều kiện chặt: chỉ hiển thị nhóm "đủ theo kho" khi từng nguyên liệu bắt buộc đủ lượng không dựa vào ước tính; món gần phù hợp được tách rõ. Lượng khả dụng được tính bằng cùng thuật toán cho lọc món và chat riêng.
-- Nhà có owner/member/viewer; API kiểm tra quyền tài nguyên và khóa không gian khi ghi. Chat gia đình chỉ trả tin từ đợt tham gia hiện tại, kể cả ghim, phản hồi, ảnh tệp, reaction và unread. Socket.IO chỉ báo làm mới sau commit, không gửi nội dung tin nhắn; HTTP kiểm tra lại quyền.
-- Các thống kê dựa trên giao dịch thật, nhóm đúng đơn vị, chi phí chỉ tính khoản biết giá. Không cộng g, ml và cái.
-- Service worker chỉ lưu asset tĩnh và trang ngoại tuyến, không cache API, token, tin nhắn hay dữ liệu kho.
+Tùy chọn:
+- Worker/Push: `WORKER_DATABASE_URL`, VAPID key riêng, permission thiết bị, HTTPS. Thiếu worker thì cảnh báo dashboard vẫn tính trực tiếp.
+- Ảnh của thực phẩm tự tạo: lưu PostgreSQL theo kho, không cần Supabase Storage riêng. Ảnh **tin nhắn** gia đình có thể dùng bucket riêng hoặc thư mục server private. Không bật public bucket.
+- Gemini: chỉ bật cấu hình developer test tại loopback, với người lớn và dữ liệu tổng hợp không riêng tư, theo điều khoản hiện hành và đồng ý từng lần. Không có key/không đồng ý/lỗi dịch vụ thì ghi rõ chế độ thuật toán, không giả câu trả lời là Gemini.
+- Docker: chuẩn bị cấu hình riêng trước khi chạy docker compose up --build; không đưa demo lên mạng.
+
+## 3. Quy tắc nghiệp vụ
+
+- Nháp không làm tăng kho. Xác nhận lượng thật/ước tính sau review và request UUID chống lặp; chỉ xác nhận đã nấu mới trừ kho. FEFO ưu tiên lô sớm nhất đủ điều kiện. Hạn nhãn thật khác mốc tham khảo bảo quản; không bảo đảm an toàn thực phẩm.
+- Đọc/ghi theo không gian, chủ nhóm quản lý thành viên. Người xem chỉ xem. Chuyển đổi kho cá nhân chia sẻ kho, plans và snapshots hiện có sau xác nhận; nội dung công thức riêng và AI riêng vẫn hạn chế quyền. Mời thành viên khác không nhập kho riêng của họ vào nhóm.
+- Tin nhắn, phản hồi, ảnh, ghim, react và unread chỉ thuộc đợt tham gia hiện tại; Socket.IO kiểm tra lại membership trước báo làm mới.
+- Thống kê theo ledger, không cộng đơn vị khác nhau và không bịa chi phí. Checklist không tự tạo tồn kho trước xác nhận mua.
 
 ## 4. Kiểm thử
 
 ```bash
-npm test                       # unit tests (OCR parser, barcode, ...)
-npm run test:db                # SQL nghiệp vụ/quyền/constraints
-nodetests/qa-http.mjs          # HTTP thực với SQL PGlite cô lập
-nodetests/qa-realtime.mjs      # Socket.IO thực + auth test cô lập
-npm run build                  # TypeScript + production bundle
-npm run test:e2e               # Chromium/Playwright, xem yêu cầu trong báo cáo
-npm run test:regression        # lỗi đã sửa: config key, JSON, Auth, push, worker
+npm test
+npm run test:db
+npm run test:http
+npm run test:realtime
+npm run test:regression
+npm run test:upgrade
+node tests/pantry-v11-http.mjs
+npm run test:v11
+npm run build
+npx playwright install chromium
+npm run test:e2e
+npm run test:e2e:v11
 ```
 
-[Báo cáo hồi quy v1.0.1](docs/REGRESSION_REPORT.md) (197/197 ca/nhóm CI đạt) và [12 kịch bản cần nghiệm thu thực tế](docs/MANUAL_TEST_CHECKLIST.md). Xem [log CI](docs/evidence/v101_ci_results.md).
+[Ma trận nghiệm thu v1.1](docs/V11_ACCEPTANCE.md) ghi các ca toàn bộ chức năng và cách phân biệt kiểm thử tự động với thực tế. [Tái hiện lỗi gốc](docs/evidence/v11_baseline_repro.md) ghi bằng chứng v1.0.1 trả 422 UUID không hợp lệ; việc tạo kho khác ID không đáp ứng yêu cầu chuyển đổi.
 
-Bản vá v1.0.1: kiểm tra khóa Auth công khai trước khi khởi động, phản hồi JSON/401/413 rõ ràng, đăng ký push idempotent, khóa nhận công việc push đồng thời, giữ focus modal và cô lập trạng thái AI/nhập kho; không đổi schema.
+Tài liệu lịch sử: [báo cáo v1.0.1](docs/REGRESSION_REPORT.md), [báo cáo v1.0](docs/TEST_REPORT.md), [checklist cũ](docs/MANUAL_TEST_CHECKLIST.md), [Cloud smoke v1.0 đã xác minh](docs/evidence/cloud_ci_runtime.md). Không dùng kết quả cũ để khẳng định dịch vụ thật v1.1 đã được nghiệm thu.
 
-[Ma trận nghiệm thu](docs/REVIEW_AND_ACCEPTANCE.md) và [báo cáo kiểm thử](docs/TEST_REPORT.md) ghi chi tiết kết quả thực tế, bằng chứng và các ca chưa chạy. **Kết nối trực tiếp đã được xác minh** qua [GitHub Actions Cloud smoke](https://github.com/NTanTai004/BepNha/actions/runs/52211490884): 10 PASS, 0 FAIL, 3 SKIP cho Auth/driver; Express non-demo trả `status=ok, database=supabase` qua pool PostgreSQL thật. Login/secret CI tạm đã thu hồi. Đây là kiểm tra kết nối chỉ đọc trên CI, không phải triển khai production, cũng không chứng minh toàn bộ luồng đăng nhập và nghiệp vụ Cloud. Xem [bằng chứng](docs/evidence/cloud_ci_runtime.md).
-
-## 5. Giới hạn còn lại
-
-Không trình bày sai môi trường thử là sản phẩm live. Tích hợp AI sinh văn bản, gửi email xác minh/reset cho người dùng thật ngoài danh sách thử, Web Push đến thiết bị thật và storage Cloud cần cấu hình của chủ dự án; chưa coi các bước đó là đã nghiệm thu. Quản trị nhóm, thực phẩm chung, công thức công khai và nguồn bảo quản có giao diện riêng cùng audit; không mở quyền xem kho riêng. Công thức tạo tay, gợi ý thuật toán, thực đơn nháp và trợ lý theo kho hoạt động không cần API key. Bản nháp công thức từ Gemini và lý giải AI có kiểm thử provider mô phỏng; vận chuyển API thật cần khóa miễn phí hợp lệ và chưa được nghiệm thu ngoài môi trường thử. Không tuyên bố có đánh giá dinh dưỡng hoặc xác nhận an toàn thực phẩm.
-
-> Ứng dụng đồ án học tập. Chỉ mở rộng dữ liệu thật khi đảm bảo quyền truy cập, SMTP phù hợp, chính sách dữ liệu/retention và quota dịch vụ. Không commit bí mật, địa chỉ email cá nhân, tokens, các file `.env` hoặc dữ liệu kho thật vào GitHub public.
+Không coi các ca SMTP/đăng ký-reset email thật, push tới thiết bị, tệp chat Cloud, camera/OCR ảnh thực tế ngoài fixture, và Gemini bằng key thực là đã đạt chỉ vì test mô phỏng đạt. Không sử dụng dữ liệu thật riêng tư để thử provider miễn phí. Đây là đồ án học tập, không phải tư vấn dinh dưỡng hoặc bảo chứng an toàn thực phẩm.

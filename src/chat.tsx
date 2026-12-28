@@ -732,6 +732,8 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     [schedule, setSchedule] = useState<Row | null>(null);
   const a = useAction();
   const key = useRef(crypto.randomUUID());
+  // A retry of the same turn is idempotent; editing any input makes a new turn.
+  const sentSignature = useRef("");
   const messages = useResource<Row[]>(
     () =>
       conv
@@ -757,23 +759,32 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
   };
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
+    const consent = Boolean(config.geminiEnabled && allow);
+    // Explicit checkbox applies to only this submission, not all future turns.
+    setAllow(false);
     await a.run(async () => {
       const cid = conv || (await create());
+      const body = {
+        content: text.trim(),
+        goal,
+        servings,
+        maxMinutes: maxMinutes ? Number(maxMinutes) : undefined,
+        allow_provider: consent,
+        synthetic_data: consent,
+      };
+      const signature = JSON.stringify([cid,body]);
+      if (sentSignature.current!==signature) key.current=crypto.randomUUID();
+      sentSignature.current=signature;
       await api(path + "/ai-conversations/" + cid + "/messages", {
         method: "POST",
         key: key.current,
-        body: {
-          content: text,
-          goal,
-          servings,
-          maxMinutes: maxMinutes ? Number(maxMinutes) : undefined,
-          allow_provider: allow,
-        },
+        body,
       });
       setText("");
       key.current = crypto.randomUUID();
+      sentSignature.current="";
       messages.refresh();
-    }, "Đã phân tích kho.");
+    }, "Đã nhận câu trả lời.");
   };
   if (schedule)
     return (
@@ -801,13 +812,13 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
           <div>
             <b>
               {config.geminiEnabled
-                ? "Thuật toán + AI tùy chọn"
+                ? "AI Gemini · thử nghiệm sinh văn bản"
                 : "Trợ lý dựa trên thuật toán kho"}
             </b>
             <p>
               {config.geminiEnabled
-                ? "AI chỉ bổ sung lý giải sau khi kiểm tra dữ liệu."
-                : "Chế độ miễn phí không dùng API key AI: trả kết quả xếp hạng và giải thích đủ/thiếu từ dữ liệu thật. Không phải mô hình hội thoại sinh văn bản tự do."}
+                ? "Hỏi tự do về nguyên liệu, hạn dùng, món ăn, thực đơn và mua sắm. Gemini trả lời trực tiếp dựa trên kho đã kiểm tra. Chỉ bật cho kiểm thử học tập/phát triển 18+, dùng kho và câu hỏi giả lập không chứa dữ liệu cá nhân."
+                : "Gemini chưa được bật cho môi trường kiểm thử. Trợ lý vẫn trả kết quả xếp hạng, hạn dùng và đủ/thiếu từ dữ liệu kho, nhưng đây không phải mô hình hội thoại sinh văn bản tự do."}
             </p>
           </div>
         </div>
@@ -870,10 +881,15 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
             <input
               type="checkbox"
               checked={allow}
+              disabled={a.busy}
               onChange={(e) => setAllow(e.target.checked)}
             />{" "}
-            Cho phép gửi câu hỏi và gợi ý món tối thiểu đến nhà cung cấp AI để
-            giải thích. Không gửi chat nhóm.
+            Tôi đủ 18 tuổi, đang kiểm thử phát triển và xác nhận câu hỏi, kho
+            cùng sở thích dùng thử đều là dữ liệu giả lập/phi cá nhân.
+            Cho phép gửi câu hỏi này, ngữ cảnh kho tối thiểu và tối đa 4 lượt
+            đã đồng ý trước trong cuộc trò chuyện riêng đến Gemini. Không gửi
+            chat nhóm, thông tin tài khoản hay API key. Gói miễn phí có thể dùng
+            dữ liệu để cải thiện dịch vụ. Đồng ý chỉ cho lần gửi này.
           </label>
         )}
         <div className="ai-messages" aria-label="Tin nhắn trợ lý">
@@ -884,7 +900,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
           ) : !messages.value?.length ? (
             <div className="bubble assistant-intro">
               <b>Chào bạn, hôm nay mình ăn gì nhé?</b>
-              <p>Chọn mục tiêu và hỏi về món ăn dựa trên tủ thực phẩm.</p>
+              <p>Hỏi bất kỳ câu hỏi nào về căn bếp và thực phẩm đang có.</p>
               <div className="pills">
                 <button
                   className="chip"
@@ -899,10 +915,13 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                   className="chip"
                   onClick={() => {
                     setGoal("use_soon");
-                    setText("Ưu tiên dùng thực phẩm gần mốc");
+                    setText("Tìm tất cả nguyên liệu sắp hết hạn và đề xuất món ăn phù hợp để dùng chúng trước khi hết hạn.");
                   }}
                 >
-                  Dùng món nào trước?
+                  Sắp hết hạn, nấu gì?
+                </button>
+                <button className="chip" onClick={()=>setText("Thực đơn tuần này cần mua thêm những nguyên liệu nào?")}>
+                  Còn thiếu gì cho thực đơn?
                 </button>
               </div>
             </div>
@@ -917,15 +936,23 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                     {m.role === "user"
                       ? "Bạn"
                       : m.structured_result?.provider === "gemini"
-                        ? "AI + dữ liệu kho"
-                        : "Trợ lý dựa trên kho"}
+                        ? "Gemini · gợi ý tham khảo"
+                        : "Thuật toán kho · không phải Gemini"}
                   </span>
                   <div className="bubble">
-                    <p style={{ whiteSpace: "pre-wrap" }}>{m.content}</p>
+                    <p style={{ whiteSpace: "pre-wrap",overflowWrap:"anywhere" }}>{m.content}</p>
+                    {m.role==="assistant" && m.structured_result?.provider==="gemini" && (
+                      <small>Gemini có thể trả lời sai; kiểm tra số liệu và nhãn thực tế. Gợi ý chưa thay đổi dữ liệu kho.</small>
+                    )}
+                    {m.role==="assistant" && m.structured_result?.snapshot_date && (
+                      <AssistantStockFacts data={m.structured_result}/>
+                    )}
                     {m.role === "assistant" &&
                       space.role !== "viewer" &&
                       m.structured_result?.ranked?.length > 0 && (
-                        <div className="pills" style={{ marginTop: 10 }}>
+                        <div style={{marginTop:10}}>
+                          <small>Công thức đã kiểm tra theo kho (chọn để lên món):</small>
+                          <div className="pills" style={{ marginTop: 5 }}>
                           {m.structured_result.ranked
                             .slice(0, 3)
                             .map((r: Row) => (
@@ -942,6 +969,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                                 + Lên món {r.name}
                               </button>
                             ))}
+                          </div>
                         </div>
                       )}
                   </div>
@@ -952,9 +980,11 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
           <div ref={bottom} />
         </div>
         <form onSubmit={send} className="row">
-          <input
+          <textarea
             aria-label="Hỏi trợ lý"
-            placeholder="Ví dụ: nấu gì từ những món đang có?"
+            rows={2}
+            style={{flex:1,resize:"vertical",minWidth:0}}
+            placeholder="Ví dụ: các nguyên liệu nào sắp hết hạn? Nấu món gì?"
             value={text}
             maxLength={2000}
             onChange={(e) => {
@@ -976,5 +1006,36 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
         <Result error={a.error} success={a.success} />
       </div>
     </Modal>
+  );
+}
+
+/** Verified stock facts are separate from free-form provider output so a
+ * model error or response length cannot hide/corrupt the actual expiry list. */
+function AssistantStockFacts({data}:{data:Row}) {
+  const rows:Row[]=Array.isArray(data.expiring_lots)?data.expiring_lots:[];
+  const label:Record<string,string>={
+    actual_due_soon:"Hạn trên nhãn sắp tới",
+    actual_expired:"ĐÃ quá hạn trên nhãn · không đề xuất dùng",
+    reference_soon:"Gần mốc tham khảo",
+    reference_past:"Qua mốc tham khảo · cần kiểm tra",
+  };
+  return (
+    <details open={Boolean(data.expiry_focus)} style={{marginTop:12}}>
+      <summary style={{cursor:"pointer",fontWeight:600}}>
+        Kho đã kiểm tra: {rows.length} nhóm lô gần/qua hạn hoặc mốc
+      </summary>
+      <small>Ngày {data.snapshot_date}, cửa sổ {data.expiry_window_days} ngày. Hạn trên nhãn được ưu tiên; mốc tham khảo không phải hạn chính xác.</small>
+      {rows.length===0?<p>Không có lô đã biết ngày trong cửa sổ này.</p>:(
+        <ul style={{paddingLeft:20,margin:"8px 0"}}>
+          {rows.map((l,i)=><li key={i} style={{marginBottom:6}}>
+            <b>{l.food_name}</b>: {l.is_estimated?"~":""}{number(l.quantity)} {l.unit_symbol}
+            {" · "}{label[l.status]??l.status}
+            {" · "}{l.actual_expiry_on??l.reference_use_by_on??"Chưa rõ"}
+            {l.is_estimated?" (ước tính)":""}
+          </li>)}
+        </ul>
+      )}
+      <small>{Number(data.expiry_summary?.unknown_date??0)} nhóm lô chưa rõ ngày, chưa thể kết luận an toàn.</small>
+    </details>
   );
 }

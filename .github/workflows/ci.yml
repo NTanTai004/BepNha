@@ -1,7 +1,7 @@
 name: Kiểm thử Bếp Nhà
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
   workflow_dispatch:
 
@@ -26,6 +26,9 @@ jobs:
       - run: node tests/qa-http.mjs
       - run: node tests/qa-realtime.mjs
       - run: npm run test:regression
+      - run: npm run test:upgrade
+      - run: node tests/pantry-v11-http.mjs
+      - run: npm run test:v11
 
   concurrency:
     name: PostgreSQL 17 — hai giao dịch đồng thời
@@ -63,7 +66,7 @@ jobs:
       - run: node database/92_concurrency_test.mjs
 
   browser:
-    name: Chromium E2E responsive, OCR, barcode, PWA
+    name: Chromium E2E responsive, nhập nhanh, công thức, PWA
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -79,6 +82,10 @@ jobs:
         env:
           QA_RESULTS: qa-ui-results.json
           QA_SCREENSHOTS: qa-ui-screens
+      - run: npm run test:e2e:v11
+        env:
+          QA_V11_UI_RESULTS: qa-v11-ui-results.json
+          QA_V11_UI_SCREENSHOTS: qa-v11-ui-screens
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -86,6 +93,8 @@ jobs:
           path: |
             qa-ui-results.json
             qa-ui-screens
+            qa-v11-ui-results.json
+            qa-v11-ui-screens
           if-no-files-found: warn
           retention-days: 14
 

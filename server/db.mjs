@@ -18,6 +18,8 @@ export async function liveDb(url, role, expected = "backend") {
   }
   if (!["postgres:", "postgresql:"].includes(uri.protocol))
     throw Error("Invalid DB URL");
+  if (["host", "your-host", "your-pooler-host", "your-project.supabase.co"].includes(uri.hostname))
+    throw Object.assign(Error("DATABASE_URL still contains an example host"), { code: "DATABASE_PLACEHOLDER" });
   for (const key of ["sslmode", "sslcert", "sslkey", "sslrootcert", "ssl"])
     uri.searchParams.delete(key);
   const ca = process.env.DATABASE_CA_FILE
@@ -91,6 +93,10 @@ export async function localDb({ authUsers = [] } = {}) {
     "03_supabase.sql",
     "04_catalog_seed.sql",
     "06_verified_storage_reference.sql",
+    "07_v11_recipes.sql",
+    "08_v11_food_images.sql",
+    "09_v11_household.sql",
+    "10_v11_schema_ready.sql",
   ])
     await db.exec(await readFile(resolve("database", name), "utf8"));
   for (const u of authUsers) {

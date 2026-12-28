@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { authErrorMessage } from "./auth-messages";
 import { createRoot } from "react-dom/client";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -45,7 +46,7 @@ import {
   Expiry,
   Qty,
 } from "./ui";
-import { Pantry, IntakeMenu } from "./pantry";
+import { Pantry, IntakeMenu, FoodCover } from "./pantry";
 import { Recipes, MealPlan, Shopping } from "./meals";
 import { Chat, AIChat } from "./chat";
 import { SettingsPage, Stats, Notifications } from "./settings";
@@ -93,16 +94,17 @@ function Auth({
   }, [recovery]);
   const action = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supabase) return;
     await a.run(
       async () => {
+        if (!supabase) throw Error("Dịch vụ đăng nhập chưa sẵn sàng. Hãy tải lại trang.");
         if (mode === "login") {
           const { data, error } = await supabase.auth.signInWithPassword({
             email,
             password,
           });
-          if (error) throw error;
+          if (error) throw Error(authErrorMessage(error));
           if (data.session) onToken(data.session.access_token);
+          else throw Error("Chưa nhận được phiên đăng nhập; hãy kiểm tra email xác minh rồi thử lại.");
         } else if (mode === "signup") {
           const { error } = await supabase.auth.signUp({
             email,
@@ -112,16 +114,16 @@ function Auth({
               emailRedirectTo: window.location.origin,
             },
           });
-          if (error) throw error;
+          if (error) throw Error(authErrorMessage(error));
           setMode("login");
         } else if (mode === "forgot") {
           const { error } = await supabase.auth.resetPasswordForEmail(email, {
             redirectTo: window.location.origin,
           });
-          if (error) throw error;
+          if (error) throw Error(authErrorMessage(error));
         } else {
           const { error } = await supabase.auth.updateUser({ password });
-          if (error) throw error;
+          if (error) throw Error(authErrorMessage(error));
           onRecoveryDone();
         }
       },
@@ -225,6 +227,14 @@ function Auth({
                 </Field>
               )}
               <Result error={a.error} success={a.success} />
+              {(mode === "signup" || mode === "forgot" || a.success) &&
+                ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname) && (
+                <small>
+                  Khi chạy trên máy tính, mở liên kết xác minh hoặc đặt lại mật khẩu trên cùng máy.
+                  Địa chỉ cục bộ không thể mở ứng dụng trên điện thoại; nếu email đã
+                  xác minh thì quay lại máy tính để đăng nhập.
+                </small>
+              )}
               <button className="btn primary" disabled={a.busy}>
                 {a.busy
                   ? "Đang xử lý..."
@@ -570,7 +580,7 @@ function Workspace({
             bộ đệm.
           </div>
         )}
-        <main className="content" key={`${spaceId}:${page}:${change}`}>
+        <main className="content" key={`${spaceId}:${selected.kind}:${page}:${change}`}>
           <div className="page-heading">
             <div>
               <div className="eyebrow">
@@ -780,7 +790,15 @@ function Dashboard(p: PageProps) {
         {near.length ? (
           near.slice(0, 4).map((l) => (
             <div className="mini-row" key={l.id}>
-              <Cover name={l.food_name} />
+              <FoodCover
+                food={{
+                  ...(inventory.summary.find((food: Row) => food.food_id === l.food_id) ?? {}),
+                  food_id: l.food_id,
+                  food_name: l.food_name,
+                }}
+                api={api}
+                path={path}
+              />
               <div>
                 <b>{l.food_name}</b>
                 <p>

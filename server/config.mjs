@@ -14,7 +14,12 @@ export function getConfig() {
     workerUrl: process.env.WORKER_DATABASE_URL,
     workerRole: process.env.WORKER_DATABASE_SET_ROLE,
     geminiKey: process.env.GEMINI_API_KEY,
-    geminiModel: process.env.GEMINI_MODEL ?? "gemini-2.5-flash-lite",
+    geminiModel: process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
+    // Google Developer API terms are narrower than a general family product.
+    // Enable only controlled, loopback developer tests with synthetic data.
+    geminiTestMode: process.env.GEMINI_TEST_MODE === "1" &&
+      process.env.NODE_ENV !== "production" &&
+      ["127.0.0.1","localhost","::1"].includes(process.env.HOST ?? "127.0.0.1"),
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY,
     vapidPrivateKey: process.env.VAPID_PRIVATE_KEY,
     vapidSubject: process.env.VAPID_SUBJECT,

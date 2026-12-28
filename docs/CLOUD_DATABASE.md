@@ -1,5 +1,13 @@
 # Kết nối Supabase Cloud và bằng chứng kiểm thử CSDL
 
+
+## Cập nhật v1.1 (khác với bằng chứng Cloud v1.0 bên dưới)
+
+- Migration 07–10 áp dụng nâng cấp tại chỗ. 07 thay ID công thức mẫu không hợp lệ bằng UUID hợp lệ, giữ lịch sử tham chiếu; 08 thêm hai cột ảnh thu nhỏ theo kho; 09 chuyển đổi kho cá nhân sang nhóm qua yêu cầu chủ sở hữu, không tự chuyển dữ liệu lúc migration, và loại bỏ quyền admin của runtime; 10 kiểm tra các migration và tạo hàm schema_version_v11().
+- Không chạy lại 01–06 trên CSDL hiện tại; không chạy seed demo 90 trên Cloud. RLS giữ cả 46 bảng. Các kiểm tra fresh-install 05 và bằng chứng dưới đây ghi kết quả tại **v1.0**, không phải xác nhận các luồng v1.1 đã chạy trên Cloud.
+- App v1.1 cần cả 07–10 trước khi chạy non-demo; nếu thiếu, startup báo SCHEMA_V11_REQUIRED. Dùng login SQL giới hạn đã có, không khôi phục login CI tạm bị thu hồi. Kiểm tra Windows: npm.cmd run check:config, npm.cmd start, /api/health.
+- Đăng ký email thật và reset cần SMTP phù hợp; tài khoản thử auto-confirm chỉ kiểm tra nghiệp vụ sau login, không kiểm tra gửi mail. Xem [hướng dẫn Windows](WINDOWS_SETUP_V11.md).
+
 ## Kiến trúc đã triển khai
 
 - PostgreSQL 17.12, gói Supabase Free; schema `bep_nha` riêng, 46 bảng, 351 cột, 101 khóa ngoại (có FK với Supabase Auth), RLS 46/46. Data API giữ tắt; frontend không được cấp quyền đọc/ghi schema.
