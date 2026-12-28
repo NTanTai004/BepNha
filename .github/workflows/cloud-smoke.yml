@@ -18,14 +18,21 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # Root certificate linked by Supabase's official SSL documentation.
+      - name: Xác minh CA chính thức của Supabase
+        run: |
+          curl --fail --silent --show-error --location --max-time 20 https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt -o /tmp/supabase-prod-ca-2021.crt
+          echo '700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7  /tmp/supabase-prod-ca-2021.crt' | sha256sum --check
       - name: Smoke chỉ đọc (không gửi email, không tạo tài khoản)
         env:
+          DATABASE_CA_FILE: /tmp/supabase-prod-ca-2021.crt
           DATABASE_URL: ${{ secrets.BEPNHA_CI_DATABASE_URL }}
           SUPABASE_URL: ${{ secrets.BEPNHA_CI_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.BEPNHA_CI_SUPABASE_ANON_KEY }}
         run: node tests/cloud-runtime-smoke.mjs
       - name: Kết nối SQL thật qua API Express (loopback)
         env:
+          DATABASE_CA_FILE: /tmp/supabase-prod-ca-2021.crt
           DATABASE_URL: ${{ secrets.BEPNHA_CI_DATABASE_URL }}
           SUPABASE_URL: ${{ secrets.BEPNHA_CI_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.BEPNHA_CI_SUPABASE_ANON_KEY }}
