@@ -34,8 +34,8 @@ try {
     await db.exec("ROLLBACK");
     assert.equal((await one("SELECT to_regprocedure('bep_nha.schema_version_v11()') AS f")).f,null);
   });
-  await step("UPGRADE-02 applies 07–10 and reapplies safely",async()=>{
-    for(const file of v11)await migration(file);
+  await step("UPGRADE-02 applies guarded transaction and reapplies 07–10 safely",async()=>{
+    await migration("upgrade_v11_guarded.sql");
     for(const file of v11)await migration(file);
     assert.equal((await one("SELECT bep_nha.schema_version_v11() AS v")).v,11);
   });

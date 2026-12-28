@@ -63,6 +63,8 @@ Phát triển frontend và backend đồng thời với biến demo thích hợp
 10_v11_schema_ready.sql
 ```
 
+Với CSDL hiện có quy mô đồ án, có thể chạy một lần file [upgrade_v11_guarded.sql](database/upgrade_v11_guarded.sql) thay cho bốn file trên. Đây là bản ghép của 07–10 trong một transaction, kiểm tra fingerprint dữ liệu người dùng và RLS trước khi commit; nếu khác, rollback toàn bộ. Không cần chạy thêm cả hai cách.
+
 Migration không tự chuyển kho cá nhân của người dùng thành kho chung. Chủ kho thực hiện qua xác nhận trong giao diện. Migration 07 sửa công thức mẫu và bảo vệ lịch sử, 08 thêm ảnh riêng, 09 chuẩn bị chuyển nhóm và thu hồi quyền admin không cần thiết, 10 xác nhận hoàn thành. Backend v1.1 chạy Cloud sẽ dừng rõ ràng nếu chưa có marker schema v1.1.
 
 Với **dự án Supabase mới**, áp dụng 01_schema, 02_functions, 03_supabase, 04_catalog_seed, sau đó 05_cloud_smoke (SELECT-only kiểm tra fresh install) nếu muốn kiểm tra, 06_verified_storage_reference và 07–10. Không chạy seed demo 90 trên Cloud.

@@ -78,8 +78,8 @@ try{
   const stock=(await api(scope+'/inventory')).summary.find(x=>x.food_id===custom.id);assert.equal(Number(stock.total_qty),100);
   await nav('Tủ thực phẩm');await page.getByRole('textbox',{name:'Tìm thực phẩm'}).fill('QA Bột thử');const card=page.locator('.food-card').filter({hasText:'QA Bột thử'});await card.waitFor();
   const img=card.getByAltText('QA Bột thử',{exact:true});
-  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.food-card img')).some(x=>x.alt==='QA Bột thử'&&x.src.startsWith('data:image/png;base64:')));
-  assert.ok((await img.getAttribute('src')).startsWith('data:image/png;base64:'));
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.food-card img')).some(x=>x.alt==='QA Bột thử'&&x.src.startsWith('data:image/png;base64,')));
+  assert.ok((await img.getAttribute('src')).startsWith('data:image/png;base64,'));
   await shot('desktop-private-food-image');return 'Ảnh PNG fixture hiển thị đúng, 100 đơn vị cơ sở đã xác nhận; scanner chưa đạt không xuất hiện.';
  });
  await group('V11-UI-04','Paste recipe text, edit structured quantities, then save and apply',async()=>{

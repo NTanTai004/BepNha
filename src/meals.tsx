@@ -1661,6 +1661,16 @@ export function Shopping(p: PageProps) {
           </form>
         </Modal>
       )}
+      {purchase && (
+        <PurchaseDialog
+          {...p}
+          listId={listId}
+          items={checked}
+          catalog={c}
+          onClose={() => setPurchase(false)}
+          onDone={feed.refresh}
+        />
+      )}
       {projection && (
         <Modal
           title="Tính lượng thiếu từ thực đơn"

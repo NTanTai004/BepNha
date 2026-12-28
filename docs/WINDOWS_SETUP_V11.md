@@ -5,7 +5,7 @@
 1. Dừng server bằng Ctrl+C. Sao lưu thư mục mã nguồn và file cấu hình .env riêng tư trong máy. Không tải lên GitHub, không chia sẻ ảnh chứa thông tin bí mật.
 2. Tải mã nguồn v1.1 từ repository, giải nén vào thư mục mới. Mở đúng thư mục chứa package.json (ZIP giải nén có thể tạo thư mục lồng nhau).
 3. Chép **chỉ** file .env và chứng thư CA từ bản cũ sang bản mới. Nếu đã lỡ điền mật khẩu vào .env.example, khôi phục template từ mã nguồn sạch; không commit bí mật.
-4. Nếu đang sử dụng Supabase đã tạo schema, áp dụng các migration v1.1 được ghi ở README sau khi sao lưu/kiểm tra, không chạy lại 01–06 hoặc script demo trên Cloud.
+4. Nếu đang sử dụng Supabase đã tạo schema, áp dụng migration 07–10 hoặc file nâng cấp một transaction upgrade_v11_guarded.sql được ghi ở README sau khi sao lưu/kiểm tra, không chạy lại 01–06 hoặc script demo trên Cloud.
 5. Trong terminal PowerShell VS Code, chạy lần lượt:
 
 ```powershell
