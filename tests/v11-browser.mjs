@@ -231,6 +231,7 @@ try{
   await dialog().getByRole('button',{name:'Gửi câu hỏi'}).click();
   await dialog().getByText('Gemini · gợi ý tham khảo',{exact:true}).waitFor({timeout:20000});
   const after=await text.boundingBox();assert.ok(after&&after.y+after.height<=844);
+  await page.waitForFunction(()=>{const box=document.querySelector('.assistant-thread').getBoundingClientRect();const answer=document.querySelector('.assistant-message:not(.own) .assistant-text')?.getBoundingClientRect();return answer&&answer.top>=box.top-2&&answer.top<box.bottom;});
   assert.ok(await geometry());await shot('v13-assistant-response-mobile');
   await close();await page.setViewportSize({width:1440,height:900});
  });

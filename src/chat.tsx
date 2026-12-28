@@ -797,8 +797,15 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     }
   },[convs.value]);
   useEffect(()=>{
-    if(chatScroll.current) chatScroll.current.scrollTop=chatScroll.current.scrollHeight;
-  },[conv,visible.length,pending,a.busy]);
+    const thread=chatScroll.current;
+    if(!thread)return;
+    const latest=Array.from(thread.querySelectorAll<HTMLElement>(".assistant-message")).at(-1);
+    // Long replies should start at the first line on a phone, not jump to
+    // the final recipe cards. Short replies and pending turns keep the bottom.
+    if((!pending||answeredPending)&&visible[0]?.role==="assistant"&&latest&&latest.offsetHeight>thread.clientHeight-28){
+      thread.scrollTop+=latest.getBoundingClientRect().top-thread.getBoundingClientRect().top-12;
+    }else thread.scrollTop=thread.scrollHeight;
+  },[conv,visible.length,visible[0]?.id,pending,a.busy,answeredPending]);
   const resetDraft=()=>{setText("");setTurnGroups([]);setTurnFoods([]);setFiltersOpen(false);a.clear();key.current=crypto.randomUUID();sentSignature.current="";setPending(null);};
   const chooseConversation=(id:string)=>{initialized.current=true;setConv(id);resetDraft();composer.current?.focus();};
   const updateText=(value:string)=>{
