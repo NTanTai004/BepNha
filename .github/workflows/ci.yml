@@ -77,12 +77,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        id: browser_build
       - run: npx playwright install --with-deps chromium
+        id: browser_install
       - run: npm run test:e2e
         env:
           QA_RESULTS: qa-ui-results.json
           QA_SCREENSHOTS: qa-ui-screens
       - run: npm run test:e2e:v11
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
         env:
           QA_V11_UI_RESULTS: qa-v11-ui-results.json
           QA_V11_UI_SCREENSHOTS: qa-v11-ui-screens
