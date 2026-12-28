@@ -78,7 +78,9 @@ async function dbSmoke() {
       NOT has_table_privilege(current_user,'bep_nha.inventory_lots','INSERT,UPDATE,DELETE') AS no_stock_write,
       NOT has_table_privilege(current_user,'bep_nha.chat_messages','SELECT') AS no_raw_chat,
       NOT has_table_privilege(current_user,'bep_nha.ai_messages','SELECT') AS no_raw_ai,
-      NOT has_table_privilege(current_user,'auth.users','SELECT') AS no_raw_auth,
+      -- The backend intentionally has no USAGE on auth; resolving 'auth.users' by name
+      -- raises 42501 before has_table_privilege can test its denied ACL. Resolve only its OID.
+      COALESCE(NOT has_table_privilege(current_user,(SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='auth' AND c.relname='users'),'SELECT'),false) AS no_raw_auth,
       has_function_privilege(current_user,'bep_nha.confirm_intake(uuid,uuid,uuid,integer,boolean)','EXECUTE') AS can_confirm
       FROM pg_roles WHERE rolname=current_user`);
     ensure(rights && Object.values(rights).every(x=>x===true),'UNEXPECTED_RUNTIME_PERMISSION'); pass(phase);
