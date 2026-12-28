@@ -1,4 +1,6 @@
 import { all } from "./db.mjs";
+import { HttpError } from "./validation.mjs";
+import { effectiveRules, uniqueGroups, recipeRule } from "../shared/dietary.mjs";
 export const goals = ["use_soon", "no_purchase", "quick", "budget", "taste"];
 const weights = {
   use_soon: [0.45, 0.35, 0.1, 0.1],
@@ -18,6 +20,7 @@ export function scoreRecipes(
   servings,
   maxMinutes,
   today,
+  { dietaryGroups = [], steps = [], temporaryFoods=[] } = {},
 ) {
   const byFood = new Map();
   for (const l of lots) {
@@ -25,11 +28,10 @@ export function scoreRecipes(
     a.push(l);
     byFood.set(l.food_id, a);
   }
-  const excluded = new Set(
-    prefs
-      .filter((p) => ["allergy", "avoid"].includes(p.preference))
-      .map((p) => p.food_id),
-  );
+  const allPrefs=[...prefs,...temporaryFoods.map(f=>({food_id:f.id,food_name:f.name,preference:"avoid"}))];
+  const rules=effectiveRules(allPrefs,dietaryGroups);
+  rules.excludedNames=allPrefs.filter(p=>["avoid","allergy"].includes(p.preference)&&p.food_name).map(p=>p.food_name);
+  const needsReview=[], excludedCount={value:0};
   const liked = new Set(
     prefs.filter((p) => p.preference === "like").map((p) => p.food_id),
   );
@@ -41,10 +43,12 @@ export function scoreRecipes(
     const raw = ingredients.filter((i) => i.recipe_id === r.id);
     if (
       !raw.length ||
-      raw.some((i) => excluded.has(i.food_id)) ||
       (maxMinutes && (!r.cook_minutes || r.cook_minutes > maxMinutes))
     )
       continue;
+    const decision=recipeRule(r,raw,steps.filter(x=>x.recipe_id===r.id),rules);
+    if(decision.status==="excluded"){excludedCount.value++;continue;}
+    if(decision.status==="review"){needsReview.push({id:r.id,name:r.name,reasons:decision.reasons});continue;}
     const ing = raw.map((i) => {
       const req = round((n(i.quantity_base) * servings) / n(r.base_servings));
       const ls = (byFood.get(i.food_id) ?? []).filter(
@@ -170,6 +174,10 @@ export function scoreRecipes(
   return {
     goal,
     servings,
+    dietaryGroups: rules.groups,
+    temporaryFoodNames:temporaryFoods.map(f=>f.name),
+    excludedCount:excludedCount.value,
+    needsReview,
     ranked:
       goal === "no_purchase"
         ? ranked.filter((r) => r.availability === "covered")
@@ -192,9 +200,8 @@ export async function suggestions(
   c,
   space,
   actor,
-  { goal = "use_soon", servings = 2, maxMinutes, memberIds = [] } = {},
+  { goal = "use_soon", servings = 2, maxMinutes, memberIds = [], dietaryGroups = [], temporaryFoodIds=[] } = {},
 ) {
-  const users = [...new Set([actor, ...memberIds])];
   const recipes = await all(
     c,
     "SELECT id,name,source,base_servings,cook_minutes,visibility FROM recipes WHERE validation_status='validated' AND (visibility='public' OR (space_id=$1 AND (visibility='space' OR created_by=$2))) ORDER BY name",
@@ -205,22 +212,21 @@ export async function suggestions(
     "SELECT ri.*,f.name AS food_name,u.symbol AS unit_symbol FROM recipe_ingredients ri JOIN foods f ON f.id=ri.food_id JOIN units u ON u.id=f.base_unit_id WHERE ri.recipe_id=ANY($1::uuid[])",
     [recipes.map((r) => r.id)],
   );
+  const steps = await all(c,"SELECT recipe_id,instruction FROM recipe_steps WHERE recipe_id=ANY($1::uuid[])",[recipes.map(r=>r.id)]);
   const lots = await all(
     c,
     "SELECT id,food_id,remaining_qty,original_qty,total_price,currency,created_at,is_estimated,to_char(acquired_on,'YYYY-MM-DD') AS acquired_on,to_char(actual_expiry_on,'YYYY-MM-DD') AS actual_expiry_on,to_char(reference_use_by_on,'YYYY-MM-DD') AS reference_use_by_on FROM inventory_lots WHERE space_id=$1 AND remaining_qty>0",
     [space],
   );
-  const prefs = await all(
-    c,
-    "SELECT p.food_id,p.preference FROM user_food_preferences p JOIN space_members m ON m.user_id=p.user_id WHERE m.space_id=$1 AND m.status='active' AND p.user_id=ANY($2::uuid[])",
-    [space, users],
-  );
+  const {prefs,groups,activeUsers}=await loadDietaryPreferences(c,space,actor,memberIds,dietaryGroups);
+  const temporaryFoods=temporaryFoodIds.length?await all(c,"SELECT id,name FROM foods WHERE active AND (space_id IS NULL OR space_id=$1) AND id=ANY($2::uuid[])",[space,temporaryFoodIds]):[];
+  if(temporaryFoods.length!==new Set(temporaryFoodIds).size)throw new HttpError(422,"Thực phẩm cần tránh không thuộc danh mục của kho.","DIETARY_FOOD_SCOPE");
   const [{ today }] = await all(
     c,
     "SELECT to_char(local_day($1),'YYYY-MM-DD') AS today",
     [space],
   );
-  return scoreRecipes(
+  return {...scoreRecipes(
     recipes,
     ingredients,
     lots,
@@ -229,5 +235,18 @@ export async function suggestions(
     servings,
     maxMinutes,
     today,
+    {dietaryGroups:groups,steps,temporaryFoods},
+  ),dinerIds:activeUsers.filter(id=>id!==actor)};
+}
+
+export async function loadDietaryPreferences(c,space,actor,memberIds=[],dietaryGroups=[]){
+  const users=[...new Set([actor,...memberIds])];
+  const prefs = await all(
+    c,
+    "SELECT p.food_id,p.preference,f.name AS food_name FROM user_food_preferences p JOIN foods f ON f.id=p.food_id JOIN space_members m ON m.user_id=p.user_id WHERE m.space_id=$1 AND m.status='active' AND p.user_id=ANY($2::uuid[]) AND (f.space_id IS NULL OR f.space_id=$1)",
+    [space, users],
   );
+  const saved = await all(c,"SELECT up.dietary_groups FROM user_preferences up JOIN space_members m ON m.user_id=up.user_id WHERE m.space_id=$1 AND m.status='active' AND up.user_id=ANY($2::uuid[])",[space,users]);
+  const memberRows=await all(c,"SELECT user_id FROM space_members WHERE space_id=$1 AND status='active' AND user_id=ANY($2::uuid[])",[space,users]);
+  return {prefs,activeUsers:memberRows.map(x=>x.user_id),groups:uniqueGroups([...dietaryGroups,...saved.flatMap(x=>x.dietary_groups??[])])};
 }

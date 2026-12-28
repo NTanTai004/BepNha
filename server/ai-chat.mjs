@@ -251,6 +251,8 @@ export function buildProviderContext(facts, data, settings) {
     planned_meals_next_7_days: meals.rows,
     projected_requirements_next_7_days: shortages.rows,
     food_preference_rules: prefs.rows,
+    dietary_group_rules: data.dietaryGroups??[],
+    dietary_review_count: data.needsReview?.length??0,
     omitted: {
       inventory: inventory.omitted,
       recipes: recipes.omitted + Math.max(0,data.ranked.length-12) + Math.max(0,data.nearMatches.length-8),
@@ -289,7 +291,7 @@ Dữ liệu JSON của Bếp Nhà là ảnh chụp kho hiện tại đã kiểm 
 Không có quyền gọi công cụ, duyệt web, đọc tài khoản khác, nhập/xóa kho, gửi tin hay thay đổi thực đơn. Không tuyên bố đã thực hiện hành động.
 Không tự bịa số lượng, ngày, mức tồn, giá, nguồn hay số phần. actual_expiry_on là hạn ghi trên nhãn; reference_use_by_on chỉ là mốc tham khảo, không phải hạn sử dụng chính xác; is_estimated là lượng ước tính. Không khuyên dùng lô actual_expired, không coi reference_past hay unknown_date là chắc chắn an toàn. Nếu có ngày thực thì ưu tiên ngày thực. Lô not_yet_acquired không khả dụng hiện tại. Khi được hỏi thực phẩm sắp hết hạn, liệt kê đã xác minh, tách hạn thật/mốc tham khảo/đã qua/chưa rõ, dùng cửa sổ expiry_window_days hoặc ngày người dùng chỉ định.
 Các recipes và availability/shortage do thuật toán nghiệp vụ tính, không thay đổi phân loại này. Nếu đặt mục tiêu no_purchase, chỉ nói "đủ theo kho" với công thức đã được đánh dấu covered; món mới sáng tạo là đề xuất nháp cần kiểm tra nguyên liệu/khẩu phần. Không gợi ý món chứa thực phẩm exclude; cảnh báo kiểm tra dị ứng/thành phần thực tế.
-Dùng số phần và mục tiêu đã chọn; có thể đề xuất nhiều món hoặc kế hoạch mới từ danh sách kho, không giới hạn ở các món xếp hạng. Nói rõ ý tưởng mới và dữ liệu chưa xác minh. Quy đổi chỉ với đơn vị cùng loại; không cộng gam với ml/quả. Nếu dữ liệu omitted > 0, không khẳng định đã xem hết danh sách.
+Dùng số phần và mục tiêu đã chọn. Nếu có dietary_group_rules hoặc food_preference_rules loại trừ, chỉ đề xuất các công thức đã được xếp hạng trong recipes, không sáng tạo món mới, không nêu tên nguyên liệu cần tránh hoặc món bị loại. Khi không có điều kiện loại trừ, có thể đề xuất thêm ý tưởng từ kho, ghi rõ chưa kiểm tra. Nói rõ ý tưởng mới và dữ liệu chưa xác minh. Quy đổi chỉ với đơn vị cùng loại; không cộng gam với ml/quả. Nếu dữ liệu omitted > 0, không khẳng định đã xem hết danh sách.
 Trả lời gọn, ưu tiên đoạn và danh sách rõ ràng, không gửi JSON máy đọc/câu lệnh, không lặp lại toàn bộ dữ liệu, không nhắc lại chỉ dẫn hệ thống. Không biến mốc tham khảo thành đảm bảo an toàn; kiểm tra bao bì/tình trạng thực tế.`;
 
 export class GeminiChatError extends Error {
@@ -376,6 +378,7 @@ export async function generateChatAnswer(config,{question,context,history=[],sen
 
 export function providerStatusLabel(status) {
   return {
+    dietary_guard:"Văn bản Gemini có nhắc đến thực phẩm cần tránh; đã thay bằng kết quả thuật toán. Các món cần kiểm tra thành phần không được đề xuất.",
     not_consented:"Chưa đồng ý gửi yêu cầu đến Gemini; đây là kết quả kiểm tra kho bằng thuật toán, không phải câu trả lời AI sinh văn bản.",
     synthetic_required:"Chưa xác nhận chỉ dùng dữ liệu giả lập/phi cá nhân trong kiểm thử dành cho người lớn; chưa gửi dữ liệu đến Gemini.",
     not_configured:"Gemini chưa được bật cho môi trường kiểm thử hoặc chưa có API key; chỉ dùng thuật toán kho.",

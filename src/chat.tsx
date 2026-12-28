@@ -1,3 +1,5 @@
+import {DietaryPicker,DietaryResult,type DietaryGroup} from "./dietary";
+import {parseDietaryRestrictions,parseExactFoodRestrictions} from "../shared/dietary.mjs";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import {
@@ -726,10 +728,15 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     [goal, setGoal] = useState(me.preferences?.goal ?? "use_soon"),
     [servings, setServings] = useState(2),
     [allow, setAllow] = useState(false),
+    [turnGroups,setTurnGroups]=useState<DietaryGroup[]>([]),
+    [turnFoods,setTurnFoods]=useState<string[]>([]),
+    [memberIds,setMemberIds]=useState<string[]>([]),
     [maxMinutes, setMaxMinutes] = useState(
       String(me.preferences?.max_cook_minutes ?? ""),
     ),
     [schedule, setSchedule] = useState<Row | null>(null);
+  const dietCatalog=useResource<Row>(()=>api(path+"/catalog"),[path]);
+  const diners=useResource<Row[]>(()=>api(path+"/members"),[path]);
   const a = useAction();
   const key = useRef(crypto.randomUUID());
   // A retry of the same turn is idempotent; editing any input makes a new turn.
@@ -742,6 +749,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     [path, conv],
   );
   const bottom = useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(dietCatalog.value&&text) setTurnFoods(parseExactFoodRestrictions(text,dietCatalog.value.foods??[]));},[dietCatalog.value]);
   useEffect(() => {
     if (!conv && convs.value?.length) setConv(convs.value[0].id);
   }, [convs.value]);
@@ -771,6 +779,8 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
         maxMinutes: maxMinutes ? Number(maxMinutes) : undefined,
         allow_provider: consent,
         synthetic_data: consent,
+        dietaryGroups:turnGroups,memberIds,
+        ...(dietCatalog.value?{temporaryFoodIds:turnFoods}:{}),
       };
       const signature = JSON.stringify([cid,body]);
       if (sentSignature.current!==signature) key.current=crypto.randomUUID();
@@ -781,6 +791,8 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
         body,
       });
       setText("");
+      setTurnGroups([]);
+      setTurnFoods([]);
       key.current = crypto.randomUUID();
       sentSignature.current="";
       messages.refresh();
@@ -792,6 +804,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
         {...p}
         recipe={schedule}
         initialServings={schedule.servings ?? servings}
+        initialDiners={schedule.dinerIds?.length?[me.id,...schedule.dinerIds]:undefined}
         onClose={() => setSchedule(null)}
         onDone={() => {
           p.onGo("meals");
@@ -876,6 +889,11 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
             onChange={(e) => setMaxMinutes(e.target.value)}
           />
         </Field>
+        {space.kind==="household"&&diners.value&&<details><summary>Người cùng ăn (khẩu vị đã lưu)</summary>
+          {diners.value.filter(m=>m.user_id!==me.id).map(m=><label className="check-label" key={m.user_id}><input type="checkbox" checked={memberIds.includes(m.user_id)} onChange={e=>setMemberIds(v=>e.target.checked?[...v,m.user_id]:v.filter(id=>id!==m.user_id))}/>{m.display_name}</label>)}
+        </details>}
+        <DietaryPicker value={turnGroups} onChange={setTurnGroups} title="Điều kiện kiêng của lượt hỏi này" hint="Các điều kiện nhận diện từ câu hỏi được hiển thị ở đây; kiểm tra hoặc sửa trước khi gửi. Không lưu vào hồ sơ."/>
+        {turnFoods.length>0&&<div className="pills">{turnFoods.map(id=><button type="button" className="chip on" key={id} onClick={()=>setTurnFoods(v=>v.filter(x=>x!==id))}>Tránh {dietCatalog.value?.foods?.find((f:Row)=>f.id===id)?.name??"nguyên liệu"} ×</button>)}</div>}
         {config.geminiEnabled && (
           <label className="check-label">
             <input
@@ -906,7 +924,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                   className="chip"
                   onClick={() => {
                     setGoal("no_purchase");
-                    setText("Gợi ý món đủ nguyên liệu trong kho");
+                    setText("Gợi ý món đủ nguyên liệu trong kho");setTurnGroups([]);setTurnFoods([]);
                   }}
                 >
                   Nấu gì không cần mua thêm?
@@ -915,12 +933,12 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                   className="chip"
                   onClick={() => {
                     setGoal("use_soon");
-                    setText("Tìm tất cả nguyên liệu sắp hết hạn và đề xuất món ăn phù hợp để dùng chúng trước khi hết hạn.");
+                    setText("Tìm tất cả nguyên liệu sắp hết hạn và đề xuất món ăn phù hợp để dùng chúng trước khi hết hạn.");setTurnGroups([]);setTurnFoods([]);
                   }}
                 >
                   Sắp hết hạn, nấu gì?
                 </button>
-                <button className="chip" onClick={()=>setText("Thực đơn tuần này cần mua thêm những nguyên liệu nào?")}>
+                <button className="chip" onClick={()=>{setText("Thực đơn tuần này cần mua thêm những nguyên liệu nào?");setTurnGroups([]);setTurnFoods([])}}>
                   Còn thiếu gì cho thực đơn?
                 </button>
               </div>
@@ -944,6 +962,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                     {m.role==="assistant" && m.structured_result?.provider==="gemini" && (
                       <small>Gemini có thể trả lời sai; kiểm tra số liệu và nhãn thực tế. Gợi ý chưa thay đổi dữ liệu kho.</small>
                     )}
+                    {m.role==="assistant" && m.structured_result && <DietaryResult data={m.structured_result}/>}
                     {m.role==="assistant" && m.structured_result?.snapshot_date && (
                       <AssistantStockFacts data={m.structured_result}/>
                     )}
@@ -963,6 +982,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                                   setSchedule({
                                     ...r,
                                     servings: m.structured_result.servings,
+                                    dinerIds:m.structured_result.diner_ids,
                                   })
                                 }
                               >
@@ -989,6 +1009,8 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
             maxLength={2000}
             onChange={(e) => {
               setText(e.target.value);
+              setTurnGroups(parseDietaryRestrictions(e.target.value));
+              setTurnFoods(parseExactFoodRestrictions(e.target.value,dietCatalog.value?.foods??[]));
               const intent = parseChatIntent(e.target.value);
               if (intent.goal) setGoal(intent.goal);
               if (intent.servings) setServings(intent.servings);

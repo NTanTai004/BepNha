@@ -1,6 +1,6 @@
 {
   "name": "bep-nha",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -19,7 +19,9 @@
     "prepare:photo": "node scripts/prepare-photo.mjs",
     "check:config": "node scripts/check-config.mjs",
     "test:upgrade": "node tests/v11-upgrade.mjs",
-    "test:v11": "node tests/v11-integration.mjs",
+    "test:v11": "node tests/v11-integration.mjs && node tests/qa-diet-local.mjs",
+    "test:dietary": "node tests/qa-diet-local.mjs",
+    "test:gemini:live": "node scripts/gemini-smoke.mjs",
     "test:e2e:v11": "node tests/v11-browser.mjs"
   },
   "engines": {

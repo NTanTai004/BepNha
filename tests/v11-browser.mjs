@@ -152,6 +152,38 @@ try{
   assert.ok(saved.some(x=>x.name==='Gạo trắng'&&x.preference==='like'));assert.ok(saved.some(x=>x.name==='Cà rốt'&&x.preference==='like'));
   return 'Tìm kiếm không làm mất lựa chọn trước đó; một lần lưu cập nhật cả hai khẩu vị.';
  });
+ await group('V12-UI-01','Persistent dietary groups in Settings and shared recipe ranking with review notice',async()=>{
+  await nav('Cài đặt');
+  const prefs=page.getByRole('group',{name:'Nhóm cần tránh đã lưu',exact:true});
+  await prefs.getByRole('checkbox',{name:/Kiêng cá và chế phẩm/}).check();
+  await prefs.getByRole('checkbox',{name:/Không ăn cay/}).check();
+  await btn('Lưu nhóm cần tránh').click();
+  for(let i=0;i<25;i++){if((await api('/me')).preferences.dietary_groups?.length===2)break;await sleep(200)}
+  assert.deepEqual((await api('/me')).preferences.dietary_groups,['fish','spicy']);
+  await nav('Gợi ý món');await page.getByText('Điều kiện đã áp dụng',{exact:true}).waitFor();
+  assert.ok(await page.getByText('Kiêng cá và chế phẩm từ cá',{exact:true}).count()>=1);
+  await shot('v12-dietary-profile');
+  await nav('Cài đặt');await prefs.getByRole('checkbox',{name:/Kiêng cá và chế phẩm/}).uncheck();await prefs.getByRole('checkbox',{name:/Không ăn cay/}).uncheck();
+  await btn('Lưu nhóm cần tránh').click();
+  for(let i=0;i<25;i++){if((await api('/me')).preferences.dietary_groups?.length===0)break;await sleep(200)}
+  assert.deepEqual((await api('/me')).preferences.dietary_groups,[]);
+ });
+ await group('V12-UI-02','Chat detects groups, allows edit before submitting, displays actual used rules without changing profile',async()=>{
+  await page.getByRole('button',{name:'Trợ lý Bếp Nhà',exact:true}).click();
+  const textbox=dialog().getByRole('textbox',{name:'Hỏi trợ lý'});await textbox.fill('Hôm nay nấu cho 3 người, không cá, không cay, dưới 30 phút');
+  const picker=dialog().getByRole('group',{name:'Điều kiện kiêng của lượt hỏi này'});
+  const fish=picker.getByRole('checkbox',{name:/Kiêng cá và chế phẩm/}),spicy=picker.getByRole('checkbox',{name:/Không ăn cay/});
+  assert.ok(await fish.isChecked());assert.ok(await spicy.isChecked());
+  await spicy.uncheck();assert.ok(!await spicy.isChecked());await spicy.check();
+  assert.equal(await dialog().getByLabel('Số phần',{exact:true}).inputValue(),'3');assert.equal(await dialog().getByLabel('Thời gian tối đa (phút)',{exact:true}).inputValue(),'30');
+  await shot('v12-chat-edited-restrictions');
+  await dialog().getByRole('button',{name:'Gửi câu hỏi'}).click();
+  await dialog().getByText('Điều kiện đã áp dụng',{exact:true}).waitFor({timeout:20000});
+  assert.ok(await dialog().getByText('Kiêng cá và chế phẩm từ cá',{exact:true}).count()>=1);
+  assert.deepEqual((await api('/me')).preferences.dietary_groups,[]);
+  await shot('v12-chat-response');
+  await close();
+ });
  await group('V11-UI-08','Client runtime and no horizontal overflow',async()=>{assert.deepEqual(errors,[]);assert.ok(await geometry());});
 }catch(e){record('V11-UI-INIT','Khởi tạo Chromium','FAIL',String(e?.message??e).slice(0,600));}
 finally{await browser?.close().catch(()=>{});child.kill('SIGTERM');if(child.exitCode===null)await Promise.race([new Promise(r=>child.once('exit',r)),sleep(3000)]);await rm(cwd,{recursive:true,force:true});const counts=Object.fromEntries(['PASS','FAIL'].map(s=>[s,rows.filter(r=>r.status===s).length]));console.log('V11 UI SUMMARY',JSON.stringify(counts));if(process.env.QA_V11_UI_RESULTS)await writeFile(process.env.QA_V11_UI_RESULTS,JSON.stringify({counts,results:rows},null,2));if(counts.FAIL)process.exitCode=1;}

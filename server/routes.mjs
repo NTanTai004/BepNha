@@ -19,7 +19,8 @@ import {
 import { lookupOpenFoodFacts } from "./barcode-provider.mjs";
 import { decodeFoodImage, foodImageSchema } from "./food-images.mjs";
 import { isAllowedPushEndpoint, pushRegistrationId } from "./security.mjs";
-import { goals, suggestions } from "./recommendations.mjs";
+import { goals, suggestions, loadDietaryPreferences } from "./recommendations.mjs";
+import { DIETARY_GROUPS, GROUP_LABELS, uniqueGroups, parseDietaryRestrictions, parseExactFoodRestrictions, effectiveRules, recipeRule, foodRule, classifyFood, normalized } from "../shared/dietary.mjs";
 import { loadAssistantFacts, buildProviderContext, consentedHistory, generateChatAnswer, geminiEnabled, providerStatusLabel } from "./ai-chat.mjs";
 const B = z.boolean();
 const role = z.enum(["member", "viewer"]);
@@ -32,6 +33,8 @@ const reqZ = z.object({
   servings: z.coerce.number().min(0.1).max(100).default(2),
   maxMinutes: z.coerce.number().int().positive().max(1200).optional(),
   memberIds: z.array(uuid).max(30).default([]),
+  dietaryGroups: z.array(z.enum(DIETARY_GROUPS)).max(3).optional(),
+  temporaryFoodIds: z.array(uuid).max(30).optional(),
 });
 const digest = (x) => createHash("sha256").update(x).digest("hex");
 const member = (c, r, space, write) =>
@@ -288,6 +291,10 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       );
     }),
   );
+  router.put("/me/dietary-groups",self(async(c,r)=>{
+    const {groups}=schema(r,z.object({groups:z.array(z.enum(DIETARY_GROUPS)).max(3)}).strict());
+    return one(c,"INSERT INTO user_preferences(user_id,dietary_groups) VALUES($1,$2::text[]) ON CONFLICT(user_id) DO UPDATE SET dietary_groups=EXCLUDED.dietary_groups,updated_at=now() RETURNING dietary_groups",[actor(r),uniqueGroups(groups)]);
+  }));
   router.get(
     "/me/food-preferences",
     self((c, r) =>
@@ -846,13 +853,17 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       throw new HttpError(503,"Chưa có API AI; hãy tự tạo công thức hoặc dùng gợi ý theo kho.","AI_PROVIDER_NOT_CONFIGURED");
     if(config.geminiTestMode!==true||!b.synthetic_data)
       throw new HttpError(422,"Gemini chỉ bật cho thử nghiệm người lớn với dữ liệu tổng hợp, không có dữ liệu cá nhân.","AI_TEST_MODE_REQUIRED");
-    const foods = await db.tx(async (c) => {
-      await member(c, r, space, true);
-      return all(
-        c,
-        "SELECT f.id,f.name,u.symbol AS unit_symbol,greatest(coalesce(st.available_qty,0)-coalesce(st.estimated_available_qty,0),0) AS known_available_qty FROM foods f JOIN units u ON u.id=f.base_unit_id LEFT JOIN stock_summary st ON st.space_id=$1 AND st.food_id=f.id WHERE f.active AND (f.space_id IS NULL OR f.space_id=$1) AND NOT EXISTS(SELECT 1 FROM user_food_preferences pref JOIN space_members m ON m.user_id=pref.user_id AND m.space_id=$1 AND m.status='active' WHERE pref.food_id=f.id AND pref.preference IN ('avoid','allergy') AND pref.user_id=ANY($2::uuid[])) ORDER BY CASE WHEN coalesce(st.available_qty,0)>0 THEN 0 ELSE 1 END,f.name LIMIT 100",
-        [space, [...new Set([actor(r), ...b.memberIds])]],
-      );
+    const {foods,rules}=await db.tx(async(c)=>{
+      await member(c,r,space,true);
+      const {prefs,groups}=await loadDietaryPreferences(c,space,actor(r),b.memberIds,b.dietaryGroups ?? parseDietaryRestrictions(b.prompt));
+      const rules=effectiveRules(prefs,groups);
+      rules.excludedNames=prefs.filter(p=>["avoid","allergy"].includes(p.preference)).map(p=>p.food_name);
+      const foods=await all(c,"SELECT f.id,f.name,u.symbol AS unit_symbol,greatest(coalesce(st.available_qty,0)-coalesce(st.estimated_available_qty,0),0) AS known_available_qty FROM foods f JOIN units u ON u.id=f.base_unit_id LEFT JOIN stock_summary st ON st.space_id=$1 AND st.food_id=f.id WHERE f.active AND (f.space_id IS NULL OR f.space_id=$1) ORDER BY CASE WHEN coalesce(st.available_qty,0)>0 THEN 0 ELSE 1 END,f.name",[space]);
+      const ids=b.temporaryFoodIds??parseExactFoodRestrictions(b.prompt,foods);
+      const selected=foods.filter(f=>ids.includes(f.id));
+      if(selected.length!==new Set(ids).size)throw new HttpError(422,"Thực phẩm cần tránh không thuộc danh mục của kho.","DIETARY_FOOD_SCOPE");
+      for(const f of selected){rules.excluded.add(f.id);rules.excludedNames.push(f.name);}
+      return {foods:foods.filter(f=>foodRule(f,rules).status==="clear").slice(0,100),rules};
     });
     if (!foods.length)
       throw new HttpError(422, "Không có thực phẩm phù hợp trong danh mục.");
@@ -870,6 +881,8 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         },
         config.aiFetch ?? fetch,
       );
+      if(recipeRule(draft,draft.ingredients,draft.steps,rules).status!=="clear")
+        throw new HttpError(422,"Bản nháp AI nhắc đến thành phần cần tránh hoặc chưa rõ. Hãy chỉnh yêu cầu.","AI_DIETARY_REVIEW");
       await db.tx((c) => member(c, r, space, true));
       res.json(draft);
     } catch (e) {
@@ -971,6 +984,8 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
           synthetic_data: B.default(false),
         }),
       );
+      const turnGroups=uniqueGroups(b.dietaryGroups ?? parseDietaryRestrictions(b.content));
+      b.dietaryGroups=turnGroups;
       const key = requestKey(r);
       const settingsDigest = digest(JSON.stringify({
         goal: b.goal,
@@ -979,6 +994,8 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         memberIds: [...b.memberIds].sort(),
         allowProvider: b.allow_provider,
         syntheticData: b.synthetic_data,
+        ...(turnGroups.length?{dietaryGroups:turnGroups}:{}),
+        ...(b.temporaryFoodIds!==undefined?{temporaryFoodIds:[...new Set(b.temporaryFoodIds)].sort()}:{}),
       }));
       // Legacy v1.0.1 replies had no synthetic_data property in the digest.
       const legacyDigest = digest(JSON.stringify({
@@ -1009,8 +1026,11 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         const rows=await all(c,"SELECT * FROM read_ai_messages($1,$2,200)",[conversation,actor(r)]);
         const existing=checkReply(existingReply(rows));
         if(existing)return {existing};
-        const data=await suggestions(c,s,actor(r),b);
+        const temporaryFoodIds=b.temporaryFoodIds??parseExactFoodRestrictions(b.content,await all(c,"SELECT id,name FROM foods WHERE active AND (space_id IS NULL OR space_id=$1)",[s]));
+        const data=await suggestions(c,s,actor(r),{...b,temporaryFoodIds});
+
         const facts=await loadAssistantFacts(c,s,actor(r),b,b.content,{includeProviderContext:providerReady});
+        facts.excluded=[...new Set([...facts.excluded,...data.temporaryFoodNames])];
         return {
           data,facts,userMessageId:userMessage.id,
           history:providerReady?consentedHistory(rows,userMessage.id):[],
@@ -1040,8 +1060,14 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
               question:b.content,context:buildProviderContext(facts,data,b),history,
               sensitiveValues:[r.actor.display_name,r.auth?.email,r.get("Authorization")?.replace(/^Bearer /i,"")],
             });
-            provider="gemini";
-            providerStatus="success";
+            // The model may still ignore instructions; conservatively refuse free
+            // text containing a blocked food/group, while verified cards remain authoritative.
+            const groups=classifyFood(answer).groups;
+            const answerWords=" "+normalized(answer)+" ";
+            if(groups.some(g=>data.dietaryGroups.includes(g)) ||
+              facts.excluded.some(x=>normalized(x)&&answerWords.includes(" "+normalized(x)+" "))) {
+              answer=deterministicAnswer(data,facts);providerStatus="dietary_guard";
+            } else { provider="gemini";providerStatus="success"; }
           }catch(e){
             // Never echo upstream exception text (may contain request/key details).
             providerStatus=e.providerStatus ?? (e.code==="AI_RATE_LIMIT"?"rate_limited":"provider_unavailable");
@@ -1062,6 +1088,12 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
           expiring_lots:facts.expiring_lots,
           goal:data.goal,
           servings:data.servings,
+          dietary_groups:data.dietaryGroups,
+          turn_dietary_groups:turnGroups,
+          temporary_food_names:data.temporaryFoodNames,
+          diner_ids:data.dinerIds,
+          dietary_review:data.needsReview,
+          dietary_excluded_count:data.excludedCount,
           ranked:data.ranked.slice(0,10).map(x=>({
             name:x.name,id:x.id,availability:x.availability,score:x.score,
           })),
@@ -1937,6 +1969,9 @@ function deterministicAnswer(data, facts) {
     }`;
   return [
     `Dựa trên kho hiện tại, với ${data.servings} phần ăn:`,
+    ...(data.dietaryGroups?.length?["Điều kiện đã áp dụng: "+data.dietaryGroups.map(g=>GROUP_LABELS[g]).join("; ")]:[]),
+    ...(data.temporaryFoodNames?.length?["Nguyên liệu tránh thêm lượt này: "+data.temporaryFoodNames.join(", ")]:[]),
+    ...(data.needsReview?.length?[`Đã tách ${data.needsReview.length} món cần kiểm tra thành phần; chưa đưa vào gợi ý.`]:[]),
     ...(facts?.expiry_focus ? [
       `Kiểm tra hạn trong ${facts.expiry_window_days} ngày, tính từ ${facts.snapshot_date}:`,
       ...(facts.expiring_lots.length ? facts.expiring_lots.slice(0,10).map(l => {

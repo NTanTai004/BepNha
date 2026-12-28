@@ -1,3 +1,4 @@
+import {DietaryPicker,type DietaryGroup} from "./dietary";
 import { useEffect, useState } from "react";
 import {
   UserRound,
@@ -79,6 +80,7 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
     [foodIds, setFoodIds] = useState<string[]>([]),
     [foodSearch, setFoodSearch] = useState(""),
     [foodPref, setFoodPref] = useState("like"),
+    [dietGroups,setDietGroups]=useState<DietaryGroup[]>(me.preferences?.dietary_groups??[]),
     [notifKind, setNotifKind] = useState("expiry"),
     [inapp, setInapp] = useState(true),
     [push, setPush] = useState(false),
@@ -434,8 +436,15 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
       <section className="card settings-section">
         <SectionTitle
           title="Khẩu vị của riêng bạn"
-          description="Chọn cùng lúc nhiều thực phẩm muốn thích, không thích, tránh hoặc dị ứng. Khẩu vị riêng của bạn không thay đổi sở thích của thành viên khác."
+          description="Chọn nhóm kiêng hoặc nhiều thực phẩm riêng. Thích/không thích điều chỉnh điểm; cần tránh/dị ứng loại khỏi gợi ý."
         />
+        <div className="stack">
+          <DietaryPicker value={dietGroups} onChange={setDietGroups} title="Nhóm cần tránh đã lưu" hint="Áp dụng cả cho gợi ý món, chatbot và kế hoạch. Không phải chứng nhận an toàn dị ứng."/>
+          <button className="btn secondary" disabled={a.busy} onClick={()=>void a.run(async()=>{
+            await api("/me/dietary-groups",{method:"PUT",body:{groups:dietGroups}});refresh();
+          },"Đã lưu nhóm cần tránh.")}>Lưu nhóm cần tránh</button>
+          <small className="muted">Nếu đánh dấu “Cá” hoặc “Ớt” chung là cần tránh/dị ứng, hệ thống cũng hiểu theo nhóm tương ứng. Chọn cá hồi riêng nếu chỉ muốn tránh đúng loại đó.</small>
+        </div>
         {preferences.value?.filter((f) => catalog.value?.foods.some((food: Row) => food.id === f.food_id)).map((f) => (
           <div className="row between simple-row" key={f.food_id}>
             <b>{f.name}</b>

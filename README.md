@@ -1,8 +1,14 @@
-# Bếp Nhà 🥬 — v1.1
+# Bếp Nhà 🥬 — v1.2
 
 **Ứng dụng quản lý thực phẩm và gợi ý thực đơn thông minh cho cá nhân, gia đình.**
 
 Một căn bếp chung, nơi người dùng biết đang có gì, món nào phù hợp, hôm nay nấu gì và cần mua gì. Giao diện tiếng Việt, responsive PWA theo thiết kế đã duyệt.
+
+## Bản v1.2: bộ lọc khẩu vị chung và Gemini
+- Lưu nhóm kiêng cá/chế phẩm cá, hải sản, không ăn cay trong Cài đặt; vẫn giữ lựa chọn nguyên liệu riêng. Thích/không thích là điểm mềm; cần tránh/dị ứng loại trước khi xếp hạng.
+- Gợi ý món, chatbot và lập kế hoạch dùng một bộ lọc. Công thức rõ chứa nhóm kiêng bị loại; gia vị/chế phẩm chưa rõ hoặc chỉ nhắc trong bước nấu được tách sang “Cần kiểm tra thành phần”, không có nút lên món từ danh sách này.
+- Chatbot nhận diện điều kiện tạm thời theo lượt, cho xem và sửa trước khi gửi. Không tự thay đổi hồ sơ. Gemini sinh văn bản khi được cấu hình/đồng ý với dữ liệu thử phi cá nhân; kiểm tra đầu ra theo điều kiện kiêng và fallback nếu phát hiện vi phạm.
+- **Nâng cấp v1.1: chỉ chạy migration 11** trước khi khởi động v1.2. Xem [hướng dẫn v1.2](docs/V12_DIETARY.md).
 
 ## Bản v1.1: sau nghiệm thu thực tế
 
@@ -54,6 +60,8 @@ Phát triển frontend và backend đồng thời với biến demo thích hợp
 
 ## 2. Chạy thật với Supabase Cloud
 
+**Nếu đã có CSDL v1.1:** chỉ áp dụng [11_v12_dietary_groups.sql](database/11_v12_dietary_groups.sql), không chạy lại các migration cũ.
+
 **Nếu đã có CSDL v1.0.1: không chạy lại các migration 01–06.** Sao lưu theo khả năng của project trước khi nâng cấp và áp dụng đúng thứ tự:
 
 ```text
@@ -61,13 +69,14 @@ Phát triển frontend và backend đồng thời với biến demo thích hợp
 08_v11_food_images.sql
 09_v11_household.sql
 10_v11_schema_ready.sql
+11_v12_dietary_groups.sql
 ```
 
 Với CSDL hiện có quy mô đồ án, có thể chạy một lần file [upgrade_v11_guarded.sql](database/upgrade_v11_guarded.sql) thay cho bốn file trên. Đây là bản ghép của 07–10 trong một transaction, kiểm tra fingerprint dữ liệu người dùng và RLS trước khi commit; nếu khác, rollback toàn bộ. Không cần chạy thêm cả hai cách.
 
-Migration không tự chuyển kho cá nhân của người dùng thành kho chung. Chủ kho thực hiện qua xác nhận trong giao diện. Migration 07 sửa công thức mẫu và bảo vệ lịch sử, 08 thêm ảnh riêng, 09 chuẩn bị chuyển nhóm và thu hồi quyền admin không cần thiết, 10 xác nhận hoàn thành. Backend v1.1 chạy Cloud sẽ dừng rõ ràng nếu chưa có marker schema v1.1.
+Migration không tự chuyển kho cá nhân của người dùng thành kho chung. Chủ kho thực hiện qua xác nhận trong giao diện. Migration 07 sửa công thức mẫu và bảo vệ lịch sử, 08 thêm ảnh riêng, 09 chuẩn bị chuyển nhóm và thu hồi quyền admin không cần thiết, 10 xác nhận hoàn thành. Backend v1.2 chạy Cloud sẽ dừng rõ ràng nếu thiếu marker schema v1.2. Nếu dùng file guarded 07–10, chạy tiếp migration 11.
 
-Với **dự án Supabase mới**, áp dụng 01_schema, 02_functions, 03_supabase, 04_catalog_seed, sau đó 05_cloud_smoke (SELECT-only kiểm tra fresh install) nếu muốn kiểm tra, 06_verified_storage_reference và 07–10. Không chạy seed demo 90 trên Cloud.
+Với **dự án Supabase mới**, áp dụng 01_schema, 02_functions, 03_supabase, 04_catalog_seed, sau đó 05_cloud_smoke (SELECT-only kiểm tra fresh install) nếu muốn kiểm tra, 06_verified_storage_reference và 07–11. Không chạy seed demo 90 trên Cloud.
 
 1. Bảo đảm login backend kế thừa `bep_nha_backend` và worker tùy chọn kế thừa `bep_nha_worker`; không dùng postgres/service_role để chạy app.
 2. Chép `.env.example` thành `.env`, giữ template sạch. Đặt `SUPABASE_URL`, `SUPABASE_ANON_KEY` công khai, `DATABASE_URL` giới hạn quyền. Tùy chọn worker. Dùng đúng Session pooler 5432, TLS kiểm chứng CA chính thức với `DATABASE_CA_FILE`. Không commit bí mật và không tắt TLS.

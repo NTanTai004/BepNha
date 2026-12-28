@@ -52,6 +52,19 @@ try {
     const grants=await one("SELECT has_function_privilege('bep_nha_backend','bep_nha.schema_version_v11()','EXECUTE') AS backend,has_function_privilege('anon','bep_nha.schema_version_v11()','EXECUTE') AS anon,has_function_privilege('authenticated','bep_nha.schema_version_v11()','EXECUTE') AS authenticated");
     assert.equal(grants.backend,true);assert.equal(grants.anon,false);assert.equal(grants.authenticated,false);
   });
+  await step("UPGRADE-05 adds dietary groups without changing existing profile, preserves selections on repeat",async()=>{
+    const prev=await one("SELECT to_jsonb(p) AS v FROM bep_nha.user_preferences p WHERE user_id=$1",[owner]);
+    await migration("11_v12_dietary_groups.sql");
+    const after=await one("SELECT to_jsonb(p)-'dietary_groups' AS v,dietary_groups FROM bep_nha.user_preferences p WHERE user_id=$1",[owner]);
+    assert.deepEqual(after.v,prev.v);assert.deepEqual(after.dietary_groups,[]);
+    await db.query("UPDATE bep_nha.user_preferences SET dietary_groups=ARRAY['fish','spicy'] WHERE user_id=$1",[owner]);
+    await migration("11_v12_dietary_groups.sql");
+    assert.deepEqual((await one("SELECT dietary_groups FROM bep_nha.user_preferences WHERE user_id=$1",[owner])).dietary_groups,['fish','spicy']);
+    assert.equal((await one("SELECT bep_nha.schema_version_v12() AS v")).v,12);
+    assert.equal((await one("SELECT id FROM bep_nha.inventory_lots WHERE id=$1",[lot.id])).id,lot.id);
+    await assert.rejects(db.query("UPDATE bep_nha.user_preferences SET dietary_groups=ARRAY['invalid'] WHERE user_id=$1",[owner]),{code:'23514'});
+    const grants=await one("SELECT has_function_privilege('bep_nha_backend','bep_nha.schema_version_v12()','EXECUTE') AS backend,has_function_privilege('anon','bep_nha.schema_version_v12()','EXECUTE') AS anon,has_function_privilege('authenticated','bep_nha.schema_version_v12()','EXECUTE') AS authenticated");assert.deepEqual(grants,{backend:true,anon:false,authenticated:false});
+  });
   console.log("V1.1 UPGRADE SUMMARY",JSON.stringify({PASS:passed,FAIL:0}));
 } catch(e){console.error("V1.1 UPGRADE FAIL",String(e.message).slice(0,250));process.exitCode=1;}
 finally {await db.close();}

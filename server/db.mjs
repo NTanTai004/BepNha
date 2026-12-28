@@ -97,6 +97,7 @@ export async function localDb({ authUsers = [] } = {}) {
     "08_v11_food_images.sql",
     "09_v11_household.sql",
     "10_v11_schema_ready.sql",
+    "11_v12_dietary_groups.sql",
   ])
     await db.exec(await readFile(resolve("database", name), "utf8"));
   for (const u of authUsers) {

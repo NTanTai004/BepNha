@@ -42,7 +42,7 @@ Gói miễn phí và quota phụ thuộc tài khoản/dự án/model/vùng và c
    ```
 
    Không thay đổi các cấu hình DB/Auth đã có. Không đặt khóa trong biến môi trường Vite phía trình duyệt. Đảm bảo không chạy NODE_ENV=production. Có thể thử trong local demo nếu server hỗ trợ opt-in; kho demo dùng dữ liệu giả lập, không sử dụng tài khoản thật.
-3. Dừng server cũ và chạy lại `npm.cmd start`. Mở `http://127.0.0.1:3000`. Không bật `GEMINI_TEST_MODE` trên server công khai. Nếu sửa model, chỉ chọn model hiện trong AI Studio có quota miễn phí.
+3. Với v1.2, chạy tùy chọn `npm.cmd run test:gemini:live` để thực hiện một yêu cầu văn bản với fixture tổng hợp cố định, không truy cập CSDL. Chỉ chạy khi chấp nhận xử lý dữ liệu thử và quota. Sau đó dừng server cũ và chạy lại `npm.cmd start`. Mở `http://127.0.0.1:3000`. Không bật `GEMINI_TEST_MODE` trên server công khai. Nếu sửa model, chỉ chọn model hiện trong AI Studio có quota miễn phí.
 4. Mở Trợ lý Bếp Nhà. Chọn mục tiêu (ví dụ dùng thực phẩm gần mốc), số phần. Nhập câu hỏi thử:
    - "Tìm tất cả nguyên liệu sắp hết hạn trong 3 ngày và đề xuất món ăn phù hợp."
    - "Tôi muốn nấu món khác dùng những nguyên liệu đó, có cách nào không?"

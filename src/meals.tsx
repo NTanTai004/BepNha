@@ -1,3 +1,4 @@
+import {DietaryPicker,DietaryResult,type DietaryGroup} from "./dietary";
 import { useState, useRef, useEffect } from "react";
 import {
   ChefHat,
@@ -59,6 +60,7 @@ export function Recipes(p: PageProps) {
       String(me.preferences?.max_cook_minutes ?? ""),
     ),
     [memberIds, setMemberIds] = useState<string[]>([]),
+    [dietGroups,setDietGroups]=useState<DietaryGroup[]>([]),
     [details, setDetails] = useState<Row | null>(null),
     [schedule, setSchedule] = useState<Row | null>(null),
     [custom, setCustom] = useState(false),
@@ -71,10 +73,10 @@ export function Recipes(p: PageProps) {
           goal,
           servings,
           maxMinutes: minutes ? Number(minutes) : undefined,
-          memberIds,
+          memberIds, dietaryGroups:dietGroups,
         },
       }),
-    [path, api, goal, servings, minutes, memberIds.join(",")],
+    [path, api, goal, servings, minutes, memberIds.join(","),dietGroups.join(",")],
   );
   const members = useResource<Row[]>(() => api(path + "/members"), [path, api]);
   const allRecipes = useResource<Row[]>(() => api(path + "/recipes"), [path, api]);
@@ -205,6 +207,7 @@ export function Recipes(p: PageProps) {
             </div>
           </details>
         )}
+        <DietaryPicker value={dietGroups} onChange={setDietGroups} title="Kiêng thêm lần này" hint="Kết hợp với khẩu vị đã lưu của bạn và người cùng ăn. Không thay đổi cài đặt cá nhân."/>
         <p className="muted">
           Loại món có nguyên liệu tránh/dị ứng đã khai báo. Lượng ước tính và
           mốc tham khảo không phải chứng nhận an toàn.
@@ -226,6 +229,7 @@ export function Recipes(p: PageProps) {
       ) : (
         result.value && (
           <>
+            <DietaryResult data={result.value}/>
             {result.value.priceNotice && (
               <div className="notice">
                 <Info size={18} />
@@ -289,6 +293,7 @@ export function Recipes(p: PageProps) {
           initialGoal={goal}
           initialServings={servings}
           selectedMembers={memberIds}
+          dietaryGroups={dietGroups}
           initialRecipe={editing ?? undefined}
           onClose={() => {setCustom(false);setEditing(null);}}
           onDone={(recipe,apply) => {
@@ -398,6 +403,7 @@ function RecipeForm(
     initialGoal?: string;
     initialServings?: number;
     selectedMembers?: string[];
+    dietaryGroups?: DietaryGroup[];
     initialRecipe?:Row;
   },
 ) {
@@ -524,7 +530,7 @@ function RecipeForm(
         </label>
         <button type="button" className="btn secondary" disabled={proposal.busy||!draftConsent||!prompt.trim()||Number(servings)<=0}
           onClick={()=>void proposal.run(async()=>{
-            const d=await p.api(path+"/recipe-draft",{method:"POST",body:{prompt,goal:p.initialGoal??p.me.preferences?.goal??"use_soon",servings:Number(servings),memberIds:p.selectedMembers??[],allow_provider:true,synthetic_data:true}});
+            const d=await p.api(path+"/recipe-draft",{method:"POST",body:{prompt,goal:p.initialGoal??p.me.preferences?.goal??"use_soon",servings:Number(servings),memberIds:p.selectedMembers??[],dietaryGroups:p.dietaryGroups,allow_provider:true,synthetic_data:true}});
             applyDraft(d,false);
           },"Đã tạo bản nháp AI, chưa lưu dữ liệu.")}><Sparkles size={17}/> Tạo bản nháp AI</button>
       </section>}
@@ -1090,14 +1096,19 @@ function PlanAssist(
   const path = `/spaces/${p.space.id}`;
   const [goal, setGoal] = useState(p.me.preferences?.goal ?? "use_soon"),
     [servings, setServings] = useState("2"),
-    [suggested, setSuggested] = useState<Row[]>([]);
+    [suggested, setSuggested] = useState<Row[]>([]),
+    [dietGroups,setDietGroups]=useState<DietaryGroup[]>([]),
+    [memberIds,setMemberIds]=useState<string[]>([]),
+    [dietResult,setDietResult]=useState<Row|null>(null);
+  const members=useResource<Row[]>(()=>p.api(path+"/members"),[path]);
   const a = useAction();
   const generate = () =>
     a.run(async () => {
       const r = await p.api(path + "/recommendations", {
         method: "POST",
-        body: { goal, servings: Number(servings) },
+        body: { goal, servings: Number(servings),dietaryGroups:dietGroups,memberIds },
       });
+      setDietResult(r);
       const candidates = r.ranked.filter((r:Row)=>!(p.space.kind==="household"&&r.visibility==="private")).slice(0, p.week?7:3);
       setSuggested(
         candidates.map((x: Row, i: number) => ({
@@ -1145,6 +1156,10 @@ function PlanAssist(
             }}
           />
         </Field>
+        {p.space.kind==="household"&&members.value&&<fieldset><legend>Người cùng ăn</legend>
+          {members.value.filter(m=>m.user_id!==p.me.id).map(m=><label className="check-label" key={m.user_id}><input type="checkbox" checked={memberIds.includes(m.user_id)} onChange={e=>{setMemberIds(v=>e.target.checked?[...v,m.user_id]:v.filter(id=>id!==m.user_id));setSuggested([]);setDietResult(null)}}/>{m.display_name}</label>)}
+        </fieldset>}
+        <DietaryPicker value={dietGroups} onChange={g=>{setDietGroups(g);setSuggested([]);setDietResult(null)}} title="Kiêng thêm cho kế hoạch"/>
         <button
           className="btn secondary"
           disabled={a.busy || Number(servings) <= 0}
@@ -1152,6 +1167,7 @@ function PlanAssist(
         >
           <Sparkles size={18} /> Tạo gợi ý
         </button>
+        {dietResult&&<DietaryResult data={dietResult}/>}
         {suggested.map((s, i) => (
           <section className="line-editor" key={i}>
             <div className="row between">
@@ -1212,7 +1228,7 @@ function PlanAssist(
               void a.run(async () => {
                 await p.api(path+"/meal-plans/with-entries",{method:"POST",body:{
                   plan:{name:"Gợi ý "+dayLabel(p.date),period_type:p.week?"week":"day",start_on:p.date,status:"draft",source:"manual"},
-                  entries:suggested.map(s=>({recipe_id:s.recipe_id,meal_on:s.meal_on,slot:s.slot,servings:s.servings}))
+                  entries:suggested.map(s=>({recipe_id:s.recipe_id,meal_on:s.meal_on,slot:s.slot,servings:s.servings,...(memberIds.length?{diners:[p.me.id,...memberIds].map(user_id=>({user_id,serving_factor:1}))}:{})}))
                 }});
                 p.onDone();
                 p.onClose();
