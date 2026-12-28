@@ -76,6 +76,18 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+        env:
+          QA_RESULTS: qa-ui-results.json
+          QA_SCREENSHOTS: qa-ui-screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bepnha-ui-fixture-evidence
+          path: |
+            qa-ui-results.json
+            qa-ui-screens
+          if-no-files-found: warn
+          retention-days: 14
 
   native_tls:
     name: PostgreSQL native TLS, worker and concurrent claims
