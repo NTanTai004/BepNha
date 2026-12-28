@@ -253,3 +253,17 @@ test("AI-v11 HTTP: real scoped synthetic inventory, explicit consent, multi-turn
   assert.equal(off.structured_result.provider_status,"not_configured");
   assert.equal(off.structured_result.provider,"algorithm");
 });
+
+test("AI-v13: a live Supabase app cannot advertise or enable free developer Gemini",async t=>{
+  const config={...cfg,supabaseUrl:"https://fixture.supabase.co",anonKey:"sb_publishable_fixture_safe_nonsecret",storageDir:null};
+  const listener=createServer(createApp({db:{mode:"supabase"},config}));
+  await new Promise((resolve,reject)=>{listener.once("error",reject);listener.listen(0,"127.0.0.1",resolve);});
+  t.after(()=>new Promise(resolve=>listener.close(resolve)));
+  const api=await (await fetch("http://127.0.0.1:"+listener.address().port+"/api/config")).json();
+  assert.equal(api.demo,false);
+  assert.equal(api.dataSource,"supabase");
+  assert.equal(api.geminiEnabled,false);
+  assert.equal(config.geminiTestMode,false);
+  assert.equal(config.geminiKey,null);
+  assert(!JSON.stringify(api).includes(cfg.geminiKey));
+});

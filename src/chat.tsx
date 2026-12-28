@@ -15,6 +15,15 @@ import {
   Plus,
   ChevronDown,
   Info,
+  SlidersHorizontal,
+  Copy,
+  Check,
+  ChefHat,
+  ArrowUp,
+  Clock,
+  ShoppingBasket,
+  ShieldCheck,
+  History,
 } from "lucide-react";
 import type { PageProps } from "./main";
 import { ScheduleDialog } from "./meals";
@@ -716,319 +725,215 @@ function ShareDialog(
     </Modal>
   );
 }
+/** A deliberately small, safe text formatter: no raw HTML or external links.
+ * Gemini output is untrusted; React escapes text and only these elements render. */
+function AssistantText({content}:{content:string}) {
+  const inline=(line:string)=>line.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/g).filter(Boolean).map((part,i)=>
+    part.startsWith("**")&&part.endsWith("**")?<strong key={i}>{part.slice(2,-2)}</strong>:
+    part.startsWith("*")&&part.endsWith("*")?<em key={i}>{part.slice(1,-1)}</em>:
+    part.startsWith("`")&&part.endsWith("`")?<code key={i}>{part.slice(1,-1)}</code>:part);
+  const blocks:React.ReactNode[]=[];
+  const lines=String(content??"").split(/\r?\n/);
+  for(let i=0;i<lines.length;){
+    const line=lines[i].trim(), k=i;
+    if(!line){i++;continue;}
+    const list=line.match(/^([-*•]|\d+[.)])\s+(.+)/);
+    if(list){
+      const ordered=/^\d/.test(list[1]);const items:React.ReactNode[]=[];
+      while(i<lines.length){
+        const m=lines[i].trim().match(/^([-*•]|\d+[.)])\s+(.+)/);
+        if(!m||/^\d/.test(m[1])!==ordered) break;
+        items.push(<li key={i}>{inline(m[2])}</li>); i++;
+      }
+      blocks.push(ordered?<ol key={k}>{items}</ol>:<ul key={k}>{items}</ul>);continue;
+    }
+    if(/^#{1,6}\s+/.test(line)) blocks.push(<h4 key={k}>{inline(line.replace(/^#{1,6}\s+/,""))}</h4>);
+    else blocks.push(<p key={k}>{inline(line)}</p>);
+    i++;
+  }
+  return <div className="assistant-text">{blocks}</div>;
+}
 export function AIChat(p: PageProps & { onClose: () => void }) {
   const { api, space, me, config } = p;
   const path = `/spaces/${space.id}`;
-  const convs = useResource<Row[]>(
-    () => api(path + "/ai-conversations"),
-    [path],
-  );
+  const available = config.demo && config.dataSource==="local-test" && config.geminiEnabled;
+  const modeKey = `bepnha-ai-mode:${me.id}:${space.id}`;
+  const [useGemini,setUseGemini]=useState(()=>{try{return available&&sessionStorage.getItem(modeKey)!=="algorithm";}catch{return available;}});
+  const auto=available&&useGemini;
+  const convs = useResource<Row[]>(() => api(path + "/ai-conversations"),[path]);
   const [conv, setConv] = useState(""),
     [text, setText] = useState(""),
     [goal, setGoal] = useState(me.preferences?.goal ?? "use_soon"),
     [servings, setServings] = useState(2),
-    [allow, setAllow] = useState(false),
     [turnGroups,setTurnGroups]=useState<DietaryGroup[]>([]),
     [turnFoods,setTurnFoods]=useState<string[]>([]),
     [memberIds,setMemberIds]=useState<string[]>([]),
-    [maxMinutes, setMaxMinutes] = useState(
-      String(me.preferences?.max_cook_minutes ?? ""),
-    ),
-    [schedule, setSchedule] = useState<Row | null>(null);
+    [maxMinutes, setMaxMinutes] = useState(String(me.preferences?.max_cook_minutes ?? "")),
+    [schedule, setSchedule] = useState<Row | null>(null),
+    [filtersOpen,setFiltersOpen]=useState(false),
+    [pending,setPending]=useState<string|null>(null),
+    [copied,setCopied]=useState("");
+  const initialized=useRef(false);
   const dietCatalog=useResource<Row>(()=>api(path+"/catalog"),[path]);
   const diners=useResource<Row[]>(()=>api(path+"/members"),[path]);
   const a = useAction();
   const key = useRef(crypto.randomUUID());
-  // A retry of the same turn is idempotent; editing any input makes a new turn.
   const sentSignature = useRef("");
-  const messages = useResource<Row[]>(
-    () =>
-      conv
-        ? api(path + "/ai-conversations/" + conv + "/messages")
-        : Promise.resolve([]),
-    [path, conv],
-  );
-  const bottom = useRef<HTMLDivElement>(null);
+  const sending = useRef(false);
+  const messages = useResource<{id:string;rows:Row[]}>(
+    async()=>({id:conv,rows:conv?await api(path+"/ai-conversations/"+conv+"/messages"):[]}),[path,conv]);
+  const visible=messages.value?.id===conv ? messages.value.rows : [];
+  const chatScroll=useRef<HTMLDivElement>(null);
+  const composer=useRef<HTMLTextAreaElement>(null);
   useEffect(()=>{if(dietCatalog.value&&text) setTurnFoods(parseExactFoodRestrictions(text,dietCatalog.value.foods??[]));},[dietCatalog.value]);
-  useEffect(() => {
-    if (!conv && convs.value?.length) setConv(convs.value[0].id);
-  }, [convs.value]);
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-  }, [messages.value?.length]);
-  const create = async () => {
-    const r = await api(path + "/ai-conversations", {
-      method: "POST",
-      body: { title: "Trợ lý Bếp Nhà" },
-    });
-    setConv(r.id);
-    convs.refresh();
-    return r.id;
+  useEffect(()=>{
+    if(!initialized.current&&convs.value){
+      initialized.current=true;
+      if(convs.value.length) setConv(convs.value[0].id);
+    }
+  },[convs.value]);
+  useEffect(()=>{
+    if(chatScroll.current) chatScroll.current.scrollTop=chatScroll.current.scrollHeight;
+  },[conv,visible.length,pending,a.busy]);
+  const resetDraft=()=>{setText("");setTurnGroups([]);setTurnFoods([]);setFiltersOpen(false);a.clear();key.current=crypto.randomUUID();sentSignature.current="";setPending(null);};
+  const chooseConversation=(id:string)=>{initialized.current=true;setConv(id);resetDraft();composer.current?.focus();};
+  const updateText=(value:string)=>{
+    setText(value);
+    const groups=parseDietaryRestrictions(value), foods=parseExactFoodRestrictions(value,dietCatalog.value?.foods??[]);
+    setTurnGroups(groups);setTurnFoods(foods);
+    const intent=parseChatIntent(value);
+    if(intent.goal)setGoal(intent.goal);
+    if(intent.servings)setServings(intent.servings);
+    if(intent.maxMinutes)setMaxMinutes(String(intent.maxMinutes));
+    if(groups.length||foods.length||intent.servings||intent.maxMinutes)setFiltersOpen(true);
   };
-  const send = async (e: React.FormEvent) => {
+  const create=async(question:string)=>{
+    initialized.current=true;
+    const title=question.replace(/\s+/g," ").trim().slice(0,70)||"Trợ lý Bếp Nhà";
+    const r=await api(path+"/ai-conversations",{method:"POST",body:{title}});
+    setConv(r.id);convs.refresh();return r.id;
+  };
+  const send=async(e:React.FormEvent)=>{
     e.preventDefault();
-    const consent = Boolean(config.geminiEnabled && allow);
-    // Explicit checkbox applies to only this submission, not all future turns.
-    setAllow(false);
-    await a.run(async () => {
-      const cid = conv || (await create());
-      const body = {
-        content: text.trim(),
-        goal,
-        servings,
-        maxMinutes: maxMinutes ? Number(maxMinutes) : undefined,
-        allow_provider: consent,
-        synthetic_data: consent,
-        dietaryGroups:turnGroups,memberIds,
+    if(sending.current||a.busy||!text.trim())return;
+    sending.current=true;
+    const question=text.trim();
+    setPending(question);setFiltersOpen(false);
+    await a.run(async()=>{
+      const cid=conv||(await create(question));
+      const body={
+        content:question,goal,servings,maxMinutes:maxMinutes?Number(maxMinutes):undefined,
+        allow_provider:auto,synthetic_data:auto,dietaryGroups:turnGroups,memberIds,
         ...(dietCatalog.value?{temporaryFoodIds:turnFoods}:{}),
       };
-      const signature = JSON.stringify([cid,body]);
-      if (sentSignature.current!==signature) key.current=crypto.randomUUID();
+      const signature=JSON.stringify([cid,body]);
+      if(sentSignature.current!==signature)key.current=crypto.randomUUID();
       sentSignature.current=signature;
-      await api(path + "/ai-conversations/" + cid + "/messages", {
-        method: "POST",
-        key: key.current,
-        body,
-      });
-      setText("");
-      setTurnGroups([]);
-      setTurnFoods([]);
-      key.current = crypto.randomUUID();
-      sentSignature.current="";
+      await api(path+"/ai-conversations/"+cid+"/messages",{method:"POST",key:key.current,body});
+      setText("");setTurnGroups([]);setTurnFoods([]);
+      key.current=crypto.randomUUID();sentSignature.current="";
       messages.refresh();
-    }, "Đã nhận câu trả lời.");
+    },"");
+    sending.current=false;setPending(null);composer.current?.focus();
   };
-  if (schedule)
-    return (
-      <ScheduleDialog
-        {...p}
-        recipe={schedule}
-        initialServings={schedule.servings ?? servings}
-        initialDiners={schedule.dinerIds?.length?[me.id,...schedule.dinerIds]:undefined}
-        onClose={() => setSchedule(null)}
-        onDone={() => {
-          p.onGo("meals");
-          p.onClose();
-        }}
-      />
-    );
-  return (
-    <Modal
-      title="Trợ lý Bếp Nhà"
-      subtitle="Cuộc trò chuyện riêng tư, không tự động chia sẻ vào nhóm gia đình."
-      onClose={p.onClose}
-      wide
-    >
-      <div className="stack ai-chat">
-        <div className="notice">
-          <Sparkles size={20} />
-          <div>
-            <b>
-              {config.geminiEnabled
-                ? "AI Gemini · thử nghiệm sinh văn bản"
-                : "Trợ lý dựa trên thuật toán kho"}
-            </b>
-            <p>
-              {config.geminiEnabled
-                ? "Hỏi tự do về nguyên liệu, hạn dùng, món ăn, thực đơn và mua sắm. Gemini trả lời trực tiếp dựa trên kho đã kiểm tra. Chỉ bật cho kiểm thử học tập/phát triển 18+, dùng kho và câu hỏi giả lập không chứa dữ liệu cá nhân."
-                : "Gemini chưa được bật cho môi trường kiểm thử. Trợ lý vẫn trả kết quả xếp hạng, hạn dùng và đủ/thiếu từ dữ liệu kho, nhưng đây không phải mô hình hội thoại sinh văn bản tự do."}
-            </p>
-          </div>
+  const toggleMode=()=>{
+    const next=!useGemini;setUseGemini(next);
+    try{sessionStorage.setItem(modeKey,next?"gemini":"algorithm");}catch{/* private storage may be disabled */}
+  };
+  const copyText=async(m:Row)=>{
+    try{await navigator.clipboard.writeText(m.content);setCopied(m.id);setTimeout(()=>setCopied(v=>v===m.id?"":v),1800);}
+    catch{setCopied("");}
+  };
+  const suggestions=[
+    {icon:<ChefHat/>,title:"Hôm nay ăn gì?",detail:"Món ngon phù hợp với căn bếp",prompt:"Hôm nay ăn gì phù hợp với trời lạnh?"},
+    {icon:<ShoppingBasket/>,title:"Nấu không cần đi chợ",detail:"Tận dụng thực phẩm sẵn có",prompt:"Gợi ý món đủ nguyên liệu trong kho",goal:"no_purchase"},
+    {icon:<Clock/>,title:"Dùng trước khi hết hạn",detail:"Ưu tiên nguyên liệu cần dùng sớm",prompt:"Tìm tất cả nguyên liệu sắp hết hạn và đề xuất món ăn phù hợp để dùng chúng trước khi hết hạn.",goal:"use_soon"},
+    {icon:<Sparkles/>,title:"Lập thực đơn",detail:"Chuẩn bị cho những ngày tới",prompt:"Thực đơn tuần này cần mua thêm những nguyên liệu nào?"},
+  ];
+  if(schedule)return <ScheduleDialog {...p} recipe={schedule}
+    initialServings={schedule.servings??servings}
+    initialDiners={schedule.dinerIds?.length?[me.id,...schedule.dinerIds]:undefined}
+    onClose={()=>setSchedule(null)} onDone={()=>{p.onGo("meals");p.onClose();}}/>;
+  return <Modal title="Trợ lý Bếp Nhà" subtitle="Cùng bạn chăm sóc căn bếp mỗi ngày" onClose={p.onClose} wide variant="assistant">
+    <div className="assistant-shell">
+      <div className="assistant-toolbar">
+        <div className="assistant-mode">
+          <span className={"assistant-status "+(auto?"online":"")}><i/>{auto?"Gemini tự động":"Thuật toán kho"}</span>
+          {available&&<button className="assistant-mode-toggle" type="button" disabled={a.busy} onClick={toggleMode} aria-pressed={auto} aria-label={auto?"Chuyển sang thuật toán kho":"Bật tự động Gemini"}>{auto?"Tắt AI":"Bật AI"}</button>}
         </div>
-        <div className="row">
-          <select
-            aria-label="Cuộc trò chuyện riêng"
-            value={conv}
-            onChange={(e) => setConv(e.target.value)}
-          >
+        <div className="assistant-history">
+          <History size={16}/>
+          <select aria-label="Cuộc trò chuyện riêng" value={conv} disabled={a.busy} onChange={e=>chooseConversation(e.target.value)}>
             <option value="">Cuộc trò chuyện mới</option>
-            {convs.value?.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.title} · {new Date(c.created_at).toLocaleDateString("vi-VN")}
-              </option>
-            ))}
+            {convs.value?.map(c=><option key={c.id} value={c.id}>{c.title} · {new Date(c.created_at).toLocaleDateString("vi-VN")}</option>)}
           </select>
-          <button
-            className="btn small secondary"
-            disabled={a.busy}
-            onClick={() => void a.run(create)}
-          >
-            <Plus size={17} /> Mới
-          </button>
+          <button className="assistant-new" title="Cuộc trò chuyện mới" aria-label="Cuộc trò chuyện mới" disabled={a.busy} onClick={()=>chooseConversation("")}><Plus size={18}/><span>Mới</span></button>
         </div>
-        <div className="form-grid">
-          <Field label="Mục tiêu của bạn">
-            <select value={goal} onChange={(e) => setGoal(e.target.value)}>
-              {goals.map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Số phần">
-            <input
-              min="1"
-              max="100"
-              type="number"
-              value={servings}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                if (n > 0 && n <= 100) setServings(n);
-              }}
-            />
-          </Field>
-        </div>
-        <Field label="Thời gian tối đa (phút)">
-          <input
-            type="number"
-            min="1"
-            max="1200"
-            placeholder="Không giới hạn"
-            value={maxMinutes}
-            onChange={(e) => setMaxMinutes(e.target.value)}
-          />
-        </Field>
-        {space.kind==="household"&&diners.value&&<details><summary>Người cùng ăn (khẩu vị đã lưu)</summary>
-          {diners.value.filter(m=>m.user_id!==me.id).map(m=><label className="check-label" key={m.user_id}><input type="checkbox" checked={memberIds.includes(m.user_id)} onChange={e=>setMemberIds(v=>e.target.checked?[...v,m.user_id]:v.filter(id=>id!==m.user_id))}/>{m.display_name}</label>)}
-        </details>}
-        <DietaryPicker value={turnGroups} onChange={setTurnGroups} title="Điều kiện kiêng của lượt hỏi này" hint="Các điều kiện nhận diện từ câu hỏi được hiển thị ở đây; kiểm tra hoặc sửa trước khi gửi. Không lưu vào hồ sơ."/>
-        {turnFoods.length>0&&<div className="pills">{turnFoods.map(id=><button type="button" className="chip on" key={id} onClick={()=>setTurnFoods(v=>v.filter(x=>x!==id))}>Tránh {dietCatalog.value?.foods?.find((f:Row)=>f.id===id)?.name??"nguyên liệu"} ×</button>)}</div>}
-        {config.geminiEnabled && (
-          <label className="check-label">
-            <input
-              type="checkbox"
-              checked={allow}
-              disabled={a.busy}
-              onChange={(e) => setAllow(e.target.checked)}
-            />{" "}
-            Tôi đủ 18 tuổi, đang kiểm thử phát triển và xác nhận câu hỏi, kho
-            cùng sở thích dùng thử đều là dữ liệu giả lập/phi cá nhân.
-            Cho phép gửi câu hỏi này, ngữ cảnh kho tối thiểu và tối đa 4 lượt
-            đã đồng ý trước trong cuộc trò chuyện riêng đến Gemini. Không gửi
-            chat nhóm, thông tin tài khoản hay API key. Gói miễn phí có thể dùng
-            dữ liệu để cải thiện dịch vụ. Đồng ý chỉ cho lần gửi này.
-          </label>
-        )}
-        <div className="ai-messages" aria-label="Tin nhắn trợ lý">
-          {messages.loading ? (
-            <Loading />
-          ) : messages.error ? (
-            <ErrorBox error={messages.error} />
-          ) : !messages.value?.length ? (
-            <div className="bubble assistant-intro">
-              <b>Chào bạn, hôm nay mình ăn gì nhé?</b>
-              <p>Hỏi bất kỳ câu hỏi nào về căn bếp và thực phẩm đang có.</p>
-              <div className="pills">
-                <button
-                  className="chip"
-                  onClick={() => {
-                    setGoal("no_purchase");
-                    setText("Gợi ý món đủ nguyên liệu trong kho");setTurnGroups([]);setTurnFoods([]);
-                  }}
-                >
-                  Nấu gì không cần mua thêm?
-                </button>
-                <button
-                  className="chip"
-                  onClick={() => {
-                    setGoal("use_soon");
-                    setText("Tìm tất cả nguyên liệu sắp hết hạn và đề xuất món ăn phù hợp để dùng chúng trước khi hết hạn.");setTurnGroups([]);setTurnFoods([]);
-                  }}
-                >
-                  Sắp hết hạn, nấu gì?
-                </button>
-                <button className="chip" onClick={()=>{setText("Thực đơn tuần này cần mua thêm những nguyên liệu nào?");setTurnGroups([]);setTurnFoods([])}}>
-                  Còn thiếu gì cho thực đơn?
-                </button>
-              </div>
-            </div>
-          ) : (
-            [...messages.value].reverse().map((m) => (
-              <div
-                className={"message-row " + (m.role === "user" ? "own" : "")}
-                key={m.id}
-              >
-                <div className="message-wrap">
-                  <span className="message-meta">
-                    {m.role === "user"
-                      ? "Bạn"
-                      : m.structured_result?.provider === "gemini"
-                        ? "Gemini · gợi ý tham khảo"
-                        : "Thuật toán kho · không phải Gemini"}
-                  </span>
-                  <div className="bubble">
-                    <p style={{ whiteSpace: "pre-wrap",overflowWrap:"anywhere" }}>{m.content}</p>
-                    {m.role==="assistant" && m.structured_result?.provider==="gemini" && (
-                      <small>Gemini có thể trả lời sai; kiểm tra số liệu và nhãn thực tế. Gợi ý chưa thay đổi dữ liệu kho.</small>
-                    )}
-                    {m.role==="assistant" && m.structured_result && <DietaryResult data={m.structured_result}/>}
-                    {m.role==="assistant" && m.structured_result?.snapshot_date && (
-                      <AssistantStockFacts data={m.structured_result}/>
-                    )}
-                    {m.role === "assistant" &&
-                      space.role !== "viewer" &&
-                      m.structured_result?.ranked?.length > 0 && (
-                        <div style={{marginTop:10}}>
-                          <small>Công thức đã kiểm tra theo kho (chọn để lên món):</small>
-                          <div className="pills" style={{ marginTop: 5 }}>
-                          {m.structured_result.ranked
-                            .slice(0, 3)
-                            .map((r: Row) => (
-                              <button
-                                className="chip"
-                                key={r.id}
-                                onClick={() =>
-                                  setSchedule({
-                                    ...r,
-                                    servings: m.structured_result.servings,
-                                    dinerIds:m.structured_result.diner_ids,
-                                  })
-                                }
-                              >
-                                + Lên món {r.name}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-          <div ref={bottom} />
-        </div>
-        <form onSubmit={send} className="row">
-          <textarea
-            aria-label="Hỏi trợ lý"
-            rows={2}
-            style={{flex:1,resize:"vertical",minWidth:0}}
-            placeholder="Ví dụ: các nguyên liệu nào sắp hết hạn? Nấu món gì?"
-            value={text}
-            maxLength={2000}
-            onChange={(e) => {
-              setText(e.target.value);
-              setTurnGroups(parseDietaryRestrictions(e.target.value));
-              setTurnFoods(parseExactFoodRestrictions(e.target.value,dietCatalog.value?.foods??[]));
-              const intent = parseChatIntent(e.target.value);
-              if (intent.goal) setGoal(intent.goal);
-              if (intent.servings) setServings(intent.servings);
-              if (intent.maxMinutes) setMaxMinutes(String(intent.maxMinutes));
-            }}
-          />
-          <button
-            className="btn primary"
-            disabled={a.busy || !text.trim()}
-            aria-label="Gửi câu hỏi"
-          >
-            <Send size={20} />
-          </button>
-        </form>
-        <Result error={a.error} success={a.success} />
       </div>
-    </Modal>
-  );
+      <div className="assistant-privacy">
+        <ShieldCheck size={15}/>
+        {available?"Dữ liệu thử nghiệm, 18+ · Không nhập thông tin cá nhân. Gemini chỉ nhận câu hỏi và ngữ cảnh tối thiểu; gói miễn phí có thể dùng dữ liệu để cải thiện dịch vụ.":"Trò chuyện riêng tư · Dữ liệu thật không gửi tới Gemini. Trợ lý vẫn kiểm tra nguyên liệu trong kho."}
+      </div>
+      <div className="ai-messages assistant-thread" aria-label="Tin nhắn trợ lý" role="log" aria-live="polite" ref={chatScroll}>
+        {convs.error&&<ErrorBox error={convs.error}/>}
+        {messages.error?<ErrorBox error={messages.error}/>:conv&&messages.loading&&messages.value?.id!==conv&&!pending?<Loading/>:!visible.length&&!pending?(
+          <div className="assistant-welcome">
+            <div className="assistant-emblem"><ChefHat size={35}/><Sparkles size={18}/></div>
+            <span className="assistant-eyebrow">BẾP NHÀ · TRỢ LÝ CỦA BẠN</span>
+            <h3>Chào bạn, hôm nay mình ăn gì nhé?</h3>
+            <p>Hỏi mình về món ăn, cách nấu, nguyên liệu còn trong kho hoặc lên thực đơn cho cả nhà.</p>
+            <div className="assistant-prompts">{suggestions.map(item=><button key={item.title} className="assistant-prompt" onClick={()=>{updateText(item.prompt);if(item.goal)setGoal(item.goal);composer.current?.focus();}}><span className="assistant-prompt-icon">{item.icon}</span><span><b>{item.title}</b><small>{item.detail}</small></span><ArrowUp size={15} className="assistant-prompt-arrow"/></button>)}</div>
+          </div>
+        ):(
+          <>{[...visible].reverse().map(m=>{
+            const own=m.role==="user", gemini=m.structured_result?.provider==="gemini";
+            return <div className={"message-row assistant-message "+(own?"own":"")} key={m.id}>
+              {!own&&<div className="assistant-avatar"><Sparkles size={17}/></div>}
+              <div className="message-wrap">
+                <span className="message-meta">{own?"Bạn":gemini?"Gemini · gợi ý tham khảo":"Thuật toán kho · không phải Gemini"}</span>
+                <div className="bubble">
+                  {own?<p>{m.content}</p>:<AssistantText content={m.content}/>}
+                  {!own&&gemini&&<small className="assistant-caution">AI có thể trả lời sai. Kiểm tra nguyên liệu và nhãn thực tế.</small>}
+                  {!own&&m.structured_result&&<DietaryResult data={m.structured_result}/>}
+                  {!own&&m.structured_result?.snapshot_date&&<AssistantStockFacts data={m.structured_result}/>}
+                  {!own&&space.role!=="viewer"&&m.structured_result?.ranked?.length>0&&<div className="assistant-recipes">
+                    <small>Công thức đã kiểm tra theo kho (chọn để lên món):</small>
+                    <div className="pills">{m.structured_result.ranked.slice(0,3).map((r:Row)=><button className="chip" key={r.id} disabled={a.busy} onClick={()=>setSchedule({...r,servings:m.structured_result.servings,dinerIds:m.structured_result.diner_ids})}><Plus size={14}/> Lên món {r.name}</button>)}</div>
+                  </div>}
+                </div>
+                {!own&&<button className="assistant-copy" aria-label="Sao chép câu trả lời" onClick={()=>void copyText(m)}>{copied===m.id?<Check size={14}/>:<Copy size={14}/>} {copied===m.id?"Đã sao chép":"Sao chép"}</button>}
+              </div>
+            </div>;
+          })}</>
+        )}
+        {pending&&<><div className="message-row assistant-message own"><div className="message-wrap"><span className="message-meta">Bạn</span><div className="bubble"><p>{pending}</p></div></div></div>
+          <div className="assistant-typing" role="status"><div className="assistant-avatar"><Sparkles size={17}/></div><span className="assistant-dots"><i/><i/><i/></span><span>{auto?"Gemini đang suy nghĩ…":"Đang kiểm tra kho…"}</span></div></>}
+      </div>
+      <div className="assistant-compose">
+        <div className="assistant-context">
+          <button type="button" className={"assistant-filter "+(filtersOpen?"active":"")} aria-expanded={filtersOpen} aria-controls="assistant-filters" onClick={()=>setFiltersOpen(v=>!v)} disabled={a.busy}><SlidersHorizontal size={16}/> Điều kiện nấu <ChevronDown size={15}/></button>
+          <span className="assistant-context-summary">{servings} phần {maxMinutes?"· "+maxMinutes+" phút":""}{turnGroups.length+turnFoods.length>0?" · "+(turnGroups.length+turnFoods.length)+" điều kiện kiêng":""}</span>
+        </div>
+        {filtersOpen&&<div className="assistant-filters" id="assistant-filters">
+          <div className="assistant-filter-grid">
+            <Field label="Mục tiêu của bạn"><select value={goal} onChange={e=>setGoal(e.target.value)}>{goals.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
+            <Field label="Số phần"><input min="1" max="100" type="number" value={servings} onChange={e=>{const n=Number(e.target.value);if(n>0&&n<=100)setServings(n);}}/></Field>
+            <Field label="Thời gian tối đa (phút)"><input type="number" min="1" max="1200" placeholder="Không giới hạn" value={maxMinutes} onChange={e=>setMaxMinutes(e.target.value)}/></Field>
+          </div>
+          {space.kind==="household"&&diners.value&&<details><summary>Người cùng ăn (khẩu vị đã lưu)</summary>{diners.value.filter(m=>m.user_id!==me.id).map(m=><label className="check-label" key={m.user_id}><input type="checkbox" checked={memberIds.includes(m.user_id)} onChange={e=>setMemberIds(v=>e.target.checked?[...v,m.user_id]:v.filter(id=>id!==m.user_id))}/>{m.display_name}</label>)}</details>}
+          <DietaryPicker value={turnGroups} onChange={setTurnGroups} title="Điều kiện kiêng của lượt hỏi này" hint="Điều kiện nhận diện từ câu hỏi; kiểm tra hoặc sửa trước khi gửi. Không lưu vào hồ sơ."/>
+          {turnFoods.length>0&&<div className="pills">{turnFoods.map(id=><button type="button" className="chip on" key={id} onClick={()=>setTurnFoods(v=>v.filter(x=>x!==id))}>Tránh {dietCatalog.value?.foods?.find((f:Row)=>f.id===id)?.name??"nguyên liệu"} ×</button>)}</div>}
+        </div>}
+        <form className="assistant-input" onSubmit={send}>
+          <textarea ref={composer} aria-label="Hỏi trợ lý" rows={2} placeholder="Hỏi Bếp Nhà bất cứ điều gì về nấu ăn…" value={text} maxLength={2000} readOnly={a.busy} onChange={e=>updateText(e.target.value)}
+            onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(text.trim()&&!a.busy)e.currentTarget.form?.requestSubmit();}}}/>
+          <button className="assistant-send" disabled={a.busy||!text.trim()} aria-label="Gửi câu hỏi"><ArrowUp size={23}/></button>
+        </form>
+        {a.error&&<ErrorBox error={a.error}/>}
+        <p className="assistant-footer">Enter để gửi · Shift+Enter xuống dòng <span>•</span> Gợi ý không tự thay đổi kho.</p>
+      </div>
+    </div>
+  </Modal>;
 }
 
 /** Verified stock facts are separate from free-form provider output so a

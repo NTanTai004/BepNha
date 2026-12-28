@@ -82,12 +82,14 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  variant,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  variant?: "assistant";
 }) {
   const box = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -125,7 +127,7 @@ export function Modal({
   }, []);
   return (
     <div
-      className="modal-overlay"
+      className={"modal-overlay" + (variant === "assistant" ? " assistant-overlay" : "")}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -136,7 +138,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={"modal " + (wide ? "wide" : "")}
+        className={"modal " + (wide ? "wide" : "") + (variant === "assistant" ? " assistant-modal" : "")}
       >
         <header>
           <div>

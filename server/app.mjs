@@ -15,6 +15,12 @@ export function createApp({ db, config, localUsers, notify }) {
     throw Error("Test auth is forbidden with any live database");
   if (!localUsers && (config.supabaseUrl || config.anonKey || db.mode === "supabase"))
     assertPublicAuthConfig(config);
+  // Free developer Gemini is restricted to the isolated demo database.
+  // Never enable it on a real Auth/PostgreSQL connection, even with a client flag.
+  if (!localUsers || db.mode !== "local-test") {
+    config.geminiTestMode = false;
+    config.geminiKey = null;
+  }
   const app = express();
   app.disable("x-powered-by");
   const origin = config.supabaseUrl ? new URL(config.supabaseUrl).origin : null;

@@ -1,8 +1,14 @@
-# Bếp Nhà 🥬 — v1.2
+# Bếp Nhà 🥬 — v1.3
 
 **Ứng dụng quản lý thực phẩm và gợi ý thực đơn thông minh cho cá nhân, gia đình.**
 
 Một căn bếp chung, nơi người dùng biết đang có gì, món nào phù hợp, hôm nay nấu gì và cần mua gì. Giao diện tiếng Việt, responsive PWA theo thiết kế đã duyệt.
+
+## Bản v1.3: giao diện hội thoại và Gemini tự động
+
+- Chatbot dạng ngăn kéo trên máy tính và toàn màn hình trên điện thoại, khung tin nhắn cuộn riêng, composer cố định, gợi ý nhanh, lịch sử, trạng thái đang trả lời, sao chép và định dạng văn bản an toàn.
+- Khi chạy **local demo** (18+, dữ liệu giả lập), có API key và GEMINI_TEST_MODE=1, Gemini tự gọi khi gửi, không cần chọn từng lượt. Nút Tắt AI chuyển về thuật toán cho phiên này. Backend không cho gọi Gemini nếu kết nối kho Supabase thật. Không cần migration mới so với v1.2.
+- [Cách chạy thử Gemini](docs/GEMINI_DEVELOPER_TEST.md).
 
 ## Bản v1.2: bộ lọc khẩu vị chung và Gemini
 - Lưu nhóm kiêng cá/chế phẩm cá, hải sản, không ăn cay trong Cài đặt; vẫn giữ lựa chọn nguyên liệu riêng. Thích/không thích là điểm mềm; cần tránh/dị ứng loại trước khi xếp hạng.
@@ -89,7 +95,7 @@ Hướng dẫn cụ thể: [Windows v1.1](docs/WINDOWS_SETUP_V11.md), [CSDL Clou
 Tùy chọn:
 - Worker/Push: `WORKER_DATABASE_URL`, VAPID key riêng, permission thiết bị, HTTPS. Thiếu worker thì cảnh báo dashboard vẫn tính trực tiếp.
 - Ảnh của thực phẩm tự tạo: lưu PostgreSQL theo kho, không cần Supabase Storage riêng. Ảnh **tin nhắn** gia đình có thể dùng bucket riêng hoặc thư mục server private. Không bật public bucket.
-- Gemini: chỉ bật cấu hình developer test tại loopback, với người lớn và dữ liệu tổng hợp không riêng tư, theo điều khoản hiện hành và đồng ý từng lần. Không có key/không đồng ý/lỗi dịch vụ thì ghi rõ chế độ thuật toán, không giả câu trả lời là Gemini.
+- Gemini: chỉ bật cấu hình developer test tại loopback, trong local demo, với người lớn và dữ liệu tổng hợp không riêng tư, theo điều khoản hiện hành. Không có key/tắt AI/lỗi dịch vụ thì ghi rõ chế độ thuật toán, không giả câu trả lời là Gemini.
 - Docker: chuẩn bị cấu hình riêng trước khi chạy docker compose up --build; không đưa demo lên mạng.
 
 ## 3. Quy tắc nghiệp vụ

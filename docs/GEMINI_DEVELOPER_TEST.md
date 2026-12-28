@@ -1,4 +1,4 @@
-# Kiểm thử trợ lý Gemini v1.1 (chỉ môi trường phát triển có dữ liệu thử)
+# Kiểm thử trợ lý Gemini v1.3 (chỉ môi trường phát triển có dữ liệu thử)
 
 Trợ lý Bếp Nhà hỗ trợ hai chế độ phân biệt rõ:
 
@@ -16,7 +16,7 @@ Gói miễn phí có thể dùng dữ liệu đầu vào/đầu ra để cải t
 - Có API key lưu riêng tại backend.
 - `GEMINI_TEST_MODE=1` (người vận hành chủ động bật kiểm thử).
 - `HOST` loopback (`127.0.0.1`, `localhost` hoặc `::1`), không phải `NODE_ENV=production`.
-- Mỗi lần gửi, người thử chọn ô xác nhận 18+, mục đích phát triển, dữ liệu giả lập/phi cá nhân (gửi cả `allow_provider: true` và `synthetic_data: true`). Ô tự bỏ chọn sau mỗi lần gửi. Không chọn thì ứng dụng không gọi Gemini; đây là lựa chọn hợp lệ.
+- **Chỉ chạy trên demo cô lập:** BEPNHA_LOCAL_DEMO=1 và cơ sở dữ liệu local-test. Người vận hành chủ động cấu hình môi trường thử nghiệm cho người phát triển từ 18 tuổi và chỉ dùng dữ liệu giả lập. Chat tự động gửi cả `allow_provider: true` và `synthetic_data: true` khi chế độ Gemini tự động bật. Không còn checkbox từng lượt. Nút Tắt AI giữ chế độ thuật toán trong phiên trình duyệt. Backend vô hiệu hóa provider trên cơ sở dữ liệu thật; không thể bật lại bằng flag phía client.
 - Không gửi lịch sử chat nhóm hoặc dữ liệu người khác. Chỉ dùng tối đa bốn cặp hỏi/đáp riêng trước đó đã sử dụng Gemini thành công trong đúng cuộc trò chuyện này. Những lượt chưa đồng ý hoặc dùng thuật toán không được gửi ngược lại. Tên thực phẩm/nhập liệu có thể chứa chuỗi tự do nên bộ lọc email/token/số điện thoại/mã định danh chỉ là biện pháp bổ sung, **không thay thế việc chuẩn bị dữ liệu thử**.
 
 Các tài liệu chính thức được đối chiếu ngày 28/12/2026:
@@ -41,13 +41,13 @@ Gói miễn phí và quota phụ thuộc tài khoản/dự án/model/vùng và c
    GEMINI_MODEL=gemini-3.5-flash-lite
    ```
 
-   Không thay đổi các cấu hình DB/Auth đã có. Không đặt khóa trong biến môi trường Vite phía trình duyệt. Đảm bảo không chạy NODE_ENV=production. Có thể thử trong local demo nếu server hỗ trợ opt-in; kho demo dùng dữ liệu giả lập, không sử dụng tài khoản thật.
-3. Với v1.2, chạy tùy chọn `npm.cmd run test:gemini:live` để thực hiện một yêu cầu văn bản với fixture tổng hợp cố định, không truy cập CSDL. Chỉ chạy khi chấp nhận xử lý dữ liệu thử và quota. Sau đó dừng server cũ và chạy lại `npm.cmd start`. Mở `http://127.0.0.1:3000`. Không bật `GEMINI_TEST_MODE` trên server công khai. Nếu sửa model, chỉ chọn model hiện trong AI Studio có quota miễn phí.
+   Không thay đổi các cấu hình DB/Auth đã có. Không đặt khóa trong biến môi trường Vite phía trình duyệt. Đảm bảo không chạy NODE_ENV=production. Bắt buộc thử trong local demo; kho demo dùng dữ liệu giả lập, không sử dụng tài khoản thật.
+3. Chạy tùy chọn `npm.cmd run test:gemini:live` để thực hiện một yêu cầu văn bản với fixture tổng hợp cố định, không truy cập CSDL. Chỉ chạy khi chấp nhận xử lý dữ liệu thử và quota. Sau đó dừng server cũ, chạy `$env:BEPNHA_LOCAL_DEMO='1'` rồi `npm.cmd start`. Mở `http://127.0.0.1:3000`. Không bật `GEMINI_TEST_MODE` trên server công khai. Nếu sửa model, chỉ chọn model hiện trong AI Studio có quota miễn phí.
 4. Mở Trợ lý Bếp Nhà. Chọn mục tiêu (ví dụ dùng thực phẩm gần mốc), số phần. Nhập câu hỏi thử:
    - "Tìm tất cả nguyên liệu sắp hết hạn trong 3 ngày và đề xuất món ăn phù hợp."
    - "Tôi muốn nấu món khác dùng những nguyên liệu đó, có cách nào không?"
    - "Thực đơn tuần này cần mua thêm gì?"
-5. Đảm bảo dữ liệu là giả lập và chọn ô xác nhận trước từng lần gửi. Nếu Gemini thành công, tin trả lời mang nhãn **Gemini · gợi ý tham khảo**; nếu thiếu key, thiếu đồng ý, hết quota, mạng lỗi hay bị chặn, ứng dụng dùng kết quả thuật toán và thông báo nguyên nhân cụ thể. Không coi thuật toán là Gemini.
+5. Chỉ nhập dữ liệu giả lập. Thanh trạng thái hiện Gemini tự động; bạn có thể tắt để không gửi lượt tiếp theo. Nếu Gemini thành công, tin trả lời mang nhãn **Gemini · gợi ý tham khảo**; nếu thiếu key, tắt AI, hết quota, mạng lỗi hay bị chặn, ứng dụng dùng kết quả thuật toán và thông báo nguyên nhân cụ thể. Không coi thuật toán là Gemini.
 6. Xem bảng "Kho đã kiểm tra" dưới câu trả lời: hạn trên nhãn ưu tiên hơn mốc tham khảo; lô quá hạn thật không đề xuất sử dụng. Kiểm tra lượng ước tính được ghi rõ, chưa rõ ngày không được xem là đảm bảo an toàn. Bấm chọn công thức đã kiểm tra nếu cần lên món và xác nhận ở giao diện riêng.
 
 ## Phạm vi triển khai và nghiệm thu
