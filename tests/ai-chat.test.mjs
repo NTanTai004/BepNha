@@ -246,12 +246,20 @@ test("AI-v11 HTTP: real scoped synthetic inventory, explicit consent, multi-turn
   assert.deepEqual(await req(p+"/inventory"),before);
   const appConfig=await (await fetch(base+"/api/config")).json();
   assert.equal(appConfig.geminiEnabled,true);
+  assert.equal(appConfig.geminiStatus,"ready");
   assert(!JSON.stringify(appConfig).includes(cfg.geminiKey));
   config.geminiTestMode=false;
   assert.equal((await (await fetch(base+"/api/config")).json()).geminiEnabled,false);
   const off=await post("Gate disabled",{allow_provider:true,synthetic_data:true});
-  assert.equal(off.structured_result.provider_status,"not_configured");
+  assert.equal(off.structured_result.provider_status,"test_mode_disabled");
   assert.equal(off.structured_result.provider,"algorithm");
+  const disabledWithoutFlag=await post("Demo not configured");
+  assert.equal(disabledWithoutFlag.structured_result.provider_status,"test_mode_disabled");
+  config.geminiTestMode=true;
+  config.geminiKey="";
+  const missingKey=await post("Demo missing key");
+  assert.equal(missingKey.structured_result.provider_status,"missing_key");
+  assert.equal((await (await fetch(base+"/api/config")).json()).geminiStatus,"missing_key");
 });
 
 test("AI-v13: a live Supabase app cannot advertise or enable free developer Gemini",async t=>{
@@ -263,6 +271,7 @@ test("AI-v13: a live Supabase app cannot advertise or enable free developer Gemi
   assert.equal(api.demo,false);
   assert.equal(api.dataSource,"supabase");
   assert.equal(api.geminiEnabled,false);
+  assert.equal(api.geminiStatus,"live_data_disabled");
   assert.equal(config.geminiTestMode,false);
   assert.equal(config.geminiKey,null);
   assert(!JSON.stringify(api).includes(cfg.geminiKey));

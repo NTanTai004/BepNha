@@ -19,8 +19,14 @@ BEGIN
   actor_a:=ensure_profile(auth_a,'Synthetic cloud QA A');
   actor_b:=ensure_profile(auth_b,'Synthetic cloud QA B');
   IF ensure_profile(auth_a,'Same fixture') <> actor_a THEN RAISE EXCEPTION 'PROFILE_IDEMPOTENCY'; END IF;
-  s:=create_space(actor_a,'household','Synthetic cloud QA family');
-  s_other:=create_space(actor_b,'personal','Synthetic cloud QA B personal');
+  IF to_regprocedure('bep_nha.convert_personal_to_household(uuid,uuid,text,text)') IS NOT NULL THEN
+    SELECT id INTO STRICT s FROM spaces WHERE owner_id=actor_a AND archived_at IS NULL;
+    s:=convert_personal_to_household(actor_a,s,'Synthetic cloud QA family',NULL);
+    SELECT id INTO STRICT s_other FROM spaces WHERE owner_id=actor_b AND archived_at IS NULL;
+  ELSE
+    s:=create_space(actor_a,'household','Synthetic cloud QA family');
+    s_other:=create_space(actor_b,'personal','Synthetic cloud QA B personal');
+  END IF;
   SELECT id INTO STRICT rice FROM foods WHERE space_id IS NULL AND name='Gạo trắng';
   SELECT id INTO STRICT g FROM units WHERE symbol='g';
   SELECT id INTO STRICT kg FROM units WHERE symbol='kg';

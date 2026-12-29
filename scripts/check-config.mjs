@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { getConfig } from "../server/config.mjs";
+import { geminiRuntimeStatus, ollamaRuntimeStatus } from "../server/ai-chat.mjs";
 import { assertPublicAuthConfig, isPublicSupabaseKey } from "../server/security.mjs";
 
 const config = getConfig();
@@ -11,7 +12,8 @@ const check = (ok, label, hint = "") => {
   if (!ok) fails++;
 };
 console.log("Bếp Nhà — kiểm tra cấu hình cục bộ (không kết nối mạng, không in bí mật)");
-if (process.env.BEPNHA_LOCAL_DEMO === "1" || process.env.LOCAL_TEST_MODE === "1") {
+const demo = process.env.BEPNHA_LOCAL_DEMO === "1" || process.env.LOCAL_TEST_MODE === "1";
+if (demo) {
   console.log("Đang có biến chọn DEMO; nếu dùng Cloud, hãy xóa BEPNHA_LOCAL_DEMO / LOCAL_TEST_MODE.");
 }
 let authOK = false;
@@ -42,6 +44,19 @@ else console.log("INFO  WORKER_DATABASE_URL chưa cấu hình (nhắc việc t�
 if (process.env.DATABASE_CA_FILE) {
   check(existsSync(resolve(process.env.DATABASE_CA_FILE)), "Chứng thư DATABASE_CA_FILE", "đường dẫn tệp CA không tồn tại");
 } else console.log("INFO  Chưa chỉ định DATABASE_CA_FILE; pooler có thể cần CA chính thức. Không tắt TLS.");
-console.log(config.geminiKey ? "INFO  Đã cấu hình Gemini key (chưa kiểm tra dịch vụ)." : "INFO  Chưa cấu hình Gemini key.");
+const geminiStatus=geminiRuntimeStatus({...config,geminiLiveDataDisabled:!demo});
+console.log("INFO  Gemini:", {
+  ready:"sẵn sàng tự gọi trong demo (chưa kiểm tra dịch vụ).",
+  live_data_disabled:"tắt trong chế độ Supabase; dữ liệu thật không gửi tới Google.",
+  test_mode_disabled:"demo chưa bật GEMINI_TEST_MODE=1 trên loopback, hoặc đang chạy production.",
+  missing_key:"demo chưa có GEMINI_API_KEY.",
+}[geminiStatus]);
+const ollamaStatus=ollamaRuntimeStatus(config);
+console.log("INFO  AI cục bộ:", {
+  ready:"cấu hình hợp lệ; kiểm tra kết nối thật bằng npm run test:ollama:live.",
+  ollama_disabled:"chưa bật (OLLAMA_ENABLED=1).",
+  ollama_cloud_guard:"cần tắt cloud của Ollama và đặt OLLAMA_NO_CLOUD=1.",
+  ollama_invalid_model:"model không hỗ trợ.",
+}[ollamaStatus]);
 console.log(fails ? "Cần sửa cấu hình ở trên trước khi chạy Cloud." : "Cấu hình hợp lệ về hình thức; dùng npm start và /api/health để kiểm tra kết nối thật.");
 process.exitCode = fails ? 1 : 0;

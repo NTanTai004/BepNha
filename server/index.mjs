@@ -49,11 +49,11 @@ if (demo) {
   try {
     db = await liveDb(config.databaseUrl, config.setRole);
     try {
-      const version = await db.tx(c => one(c, "SELECT schema_version_v12() AS version"));
-      if (version?.version !== 12) throw Error("Unexpected schema version");
+      const version = await db.tx(c => one(c, "SELECT schema_version_v15() AS version"));
+      if (version?.version !== 15) throw Error("Unexpected schema version");
     } catch {
       await db.close();
-      throw Object.assign(Error("Database schema v1.2 migration is required"), { code: "SCHEMA_V12_REQUIRED" });
+      throw Object.assign(Error("Database schema v1.5 migration is required"), { code: "SCHEMA_V15_REQUIRED" });
     }
   } catch (e) {
     console.error(
@@ -64,8 +64,8 @@ if (demo) {
       console.error("Tải CA chính thức của Supabase, lưu vào thư mục dự án và đặt DATABASE_CA_FILE. Không tắt TLS.");
     if (["ENOTFOUND", "EAI_AGAIN", "DATABASE_PLACEHOLDER"].includes(e.code))
       console.error("Kiểm tra host Session pooler chính xác (Connect → Direct → Session pooler), rồi chạy npm run check:config.");
-    if (e.code === "SCHEMA_V12_REQUIRED")
-      console.error("CSDL chưa nâng lên v1.2. Nếu đã dùng v1.1, chỉ chạy database/11_v12_dietary_groups.sql theo README, không chạy lại 01–10.");
+    if (e.code === "SCHEMA_V15_REQUIRED")
+      console.error("CSDL chưa nâng lên v1.5. Nếu đã dùng v1.2–v1.4, chỉ chạy database/12_v15_spaces.sql theo README, không chạy lại 01–11.");
     if (e.code === "28P01")
       console.error("Kiểm tra mật khẩu login SQL giới hạn và percent-encode nếu có ký tự đặc biệt; không dùng postgres.");
     process.exit(1);

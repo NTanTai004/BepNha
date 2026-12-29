@@ -20,6 +20,11 @@ export function getConfig() {
     geminiTestMode: process.env.GEMINI_TEST_MODE === "1" &&
       process.env.NODE_ENV !== "production" &&
       ["127.0.0.1","localhost","::1"].includes(process.env.HOST ?? "127.0.0.1"),
+    // Use a loopback, installed, open-weight model only. Operator starts
+    // Ollama with cloud features disabled; never configure an external URL here.
+    ollamaLocalEnabled: process.env.OLLAMA_ENABLED === "1",
+    ollamaNoCloud: process.env.OLLAMA_NO_CLOUD === "1",
+    ollamaModel: process.env.OLLAMA_MODEL ?? "qwen3:4b-instruct",
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY,
     vapidPrivateKey: process.env.VAPID_PRIVATE_KEY,
     vapidSubject: process.env.VAPID_SUBJECT,

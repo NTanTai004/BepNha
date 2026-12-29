@@ -1,6 +1,6 @@
 {
   "name": "bep-nha",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,9 +10,8 @@
     "test": "node --test --test-concurrency=2 tests/*.test.mjs",
     "test:db": "node database/run_local_tests.mjs",
     "test:e2e": "node tests/qa-browser.mjs",
-    "prepare:ocr": "node scripts/prepare-ocr.mjs",
-    "prebuild": "npm run prepare:ocr",
-    "predev": "npm run prepare:ocr",
+    "prebuild": "npm run prepare:assets",
+    "predev": "npm run prepare:assets",
     "test:http": "node tests/qa-http.mjs",
     "test:realtime": "node tests/qa-realtime.mjs",
     "test:regression": "node tests/regression-http.mjs",
@@ -24,7 +23,10 @@
     "test:gemini:live": "node scripts/gemini-smoke.mjs",
     "test:e2e:v11": "node tests/v11-browser.mjs",
     "test:mobile": "node tests/v14-mobile.mjs",
-    "test:auth-ui": "node tests/v14-auth.mjs"
+    "test:auth-ui": "node tests/v14-auth.mjs",
+    "test:ollama:live": "node scripts/ollama-smoke.mjs",
+    "prepare:assets": "node scripts/prepare-assets.mjs",
+    "test:ollama:demo": "node scripts/ollama-demo-smoke.mjs --draft"
   },
   "engines": {
     "node": ">=22.18"
@@ -34,8 +36,6 @@
     "@supabase/supabase-js": "^2.57.4",
     "@tensorflow-models/coco-ssd": "2.2.3",
     "@tensorflow/tfjs": "4.22.0",
-    "@tesseract.js-data/eng": "1.0.0",
-    "@tesseract.js-data/vie": "1.0.0",
     "@zxing/browser": "^0.1.5",
     "concurrently": "^9.2.1",
     "dotenv": "^17.2.3",
@@ -48,7 +48,6 @@
     "react-dom": "^19.1.1",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
-    "tesseract.js": "^6.0.1",
     "web-push": "^3.6.7",
     "zod": "^4.1.5"
   },

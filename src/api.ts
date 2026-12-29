@@ -5,6 +5,10 @@ export type Config = {
   demo: boolean;
   dataSource: string;
   geminiEnabled: boolean;
+  chatProvider?: "gemini" | "ollama" | null;
+  ollamaStatus?: "ready" | "ollama_disabled" | "ollama_cloud_guard" | "ollama_invalid_model";
+  ollamaModel?: string | null;
+  geminiStatus?: "ready" | "live_data_disabled" | "test_mode_disabled" | "missing_key";
   pushEnabled: boolean;
   vapidPublicKey: string | null;
   attachmentEnabled: boolean;
@@ -47,9 +51,9 @@ export function createApi(token: string) {
   };
 }
 export type Api = ReturnType<typeof createApi>;
-export const today = () =>
+export const today = (timeZone="Asia/Ho_Chi_Minh") =>
   new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Ho_Chi_Minh",
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",

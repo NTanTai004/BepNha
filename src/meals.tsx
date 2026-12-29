@@ -21,6 +21,7 @@ import {
   ShoppingBasket,
 } from "lucide-react";
 import type { PageProps } from "./main";
+import { PlanAssist } from "./plan-assist";
 import {
   today,
   plusDays,
@@ -398,7 +399,7 @@ type RecipeLine = {
   raw?:string; warning?:string; suggestedName?:string;
 };
 const emptyIngredient=():RecipeLine=>({key:crypto.randomUUID(),food_id:"",quantity_input:"",input_unit_id:"",optional:false});
-function RecipeForm(
+export function RecipeForm(
   p: PageProps & {
     onClose: () => void;
     onDone: (recipe:Row,apply:boolean) => void;
@@ -407,36 +408,32 @@ function RecipeForm(
     selectedMembers?: string[];
     dietaryGroups?: DietaryGroup[];
     initialRecipe?:Row;
+    initialDraft?:Row;
   },
 ) {
   const path = `/spaces/${p.space.id}`;
   const cat = useResource<Catalog>(()=>p.api(path+"/catalog"), [path,p.api]);
-  const initial=p.initialRecipe;
-  const [name,setName]=useState(initial?.recipe.name??""),
-    [servings,setServings]=useState(String(initial?.recipe.base_servings??p.initialServings??2)),
-    [minutes,setMinutes]=useState(String(initial?.recipe.cook_minutes??20)),
+  const initial=p.initialRecipe,draft=p.initialDraft;
+  const [name,setName]=useState(initial?.recipe.name??draft?.name??""),
+    [servings,setServings]=useState(String(initial?.recipe.base_servings??draft?.base_servings??p.initialServings??2)),
+    [minutes,setMinutes]=useState(String(initial?.recipe.cook_minutes??draft?.cook_minutes??20)),
     [visibility,setVisibility]=useState(initial?.recipe.visibility??"space"),
-    [source,setSource]=useState(initial?.recipe.source==="ai"?"ai":"user"),
+    [source,setSource]=useState(initial?.recipe.source==="ai"||draft?"ai":"user"),
     [sourceUrl,setSourceUrl]=useState(initial?.recipe.source_url??""),
     [ings,setIngs]=useState<RecipeLine[]>(initial?initial.ingredients.map((i:Row)=>({
       ...emptyIngredient(),food_id:i.food_id,quantity_input:String(i.quantity_base),optional:!!i.optional
-    })):[emptyIngredient()]),
-    [steps,setSteps]=useState<string>(initial?initial.steps.map((i:Row)=>i.instruction).join("\n"):""),
-    [importMode,setImportMode]=useState("text"),
-    [sourceText,setSourceText]=useState(""),
+    })):draft?.ingredients?.length?draft.ingredients.map((i:Row)=>({...emptyIngredient(),food_id:i.food_id,quantity_input:String(i.quantity_base),optional:!!i.optional})):[emptyIngredient()]),
+    [steps,setSteps]=useState<string>(initial?initial.steps.map((i:Row)=>i.instruction).join("\n"):(draft?.steps??[]).join("\n")),
     [url,setUrl]=useState(""),
-    [ocrStatus,setOcrStatus]=useState(""),
-    [ocrBusy,setOcrBusy]=useState(false),
     [prompt,setPrompt]=useState(""),
-    [importConsent,setImportConsent]=useState(false),
     [draftConsent,setDraftConsent]=useState(false),
-    [draftNotice,setDraftNotice]=useState(""),
-    [unassigned,setUnassigned]=useState<string[]>([]),
+    [draftNotice,setDraftNotice]=useState(draft?.notice??""),
     [newFood,setNewFood]=useState<{key:string;name:string;category:string;unit:string}|null>(null),
     [extraFoods,setExtraFoods]=useState<(Row&{id:string;name:string})[]>([]),
     [batchIds,setBatchIds]=useState<string[]>([]),
     [batchQuery,setBatchQuery]=useState("");
   const proposal=useAction(),a=useAction(),foodAction=useAction();
+  const draftProvider=p.config.chatProvider??(p.config.geminiEnabled?"gemini":null);
   const c=cat.value;
   // Existing recipe quantities are base amounts. Resolve unit IDs when catalog arrives.
   useEffect(()=>{
@@ -456,25 +453,12 @@ function RecipeForm(
     })):[emptyIngredient()]);
     setSteps((d.steps??[]).join("\n"));setSource(imported?"user":"ai");
     setSourceUrl(imported?(d.source_url??""):"");
-    setUnassigned(d.unassigned??[]);setBatchIds([]);setNewFood(null);
-    setDraftNotice(d.notice+(d.provider==="local_fallback"?" AI không trả kết quả đáng tin cậy; đã dùng tách văn bản cục bộ.":""));
-    setImportConsent(false);setDraftConsent(false);
+    setBatchIds([]);setNewFood(null);
+    setDraftNotice(d.notice??"");
+    setDraftConsent(false);
   };
-  async function scanRecipe(file:File){
-    setOcrBusy(true);setOcrStatus("Đang đọc ảnh bằng OCR trên thiết bị...");let worker:any;
-    try{
-      if(!/^image\/(?:jpeg|png|webp|bmp)$/i.test(file.type)||file.size>12*1024*1024)throw Error("Chọn ảnh JPG/PNG/WebP/BMP dưới 12 MB.");
-      const {createWorker}=await import("tesseract.js");
-      worker=await createWorker("vie+eng",1,{workerPath:"/ocr/worker.min.js",corePath:"/ocr/core",langPath:"/ocr/lang",workerBlobURL:false,
-        logger:m=>{if(m.status==="recognizing text")setOcrStatus("Đang đọc ảnh "+Math.round(m.progress*100)+"%");}});
-      const out=await worker.recognize(file);
-      setSourceText(out.data.text.slice(0,12000));setImportMode("text");
-      setOcrStatus("Đã đọc ảnh. Sửa văn bản nhận diện nếu thiếu/sai rồi bấm Tạo bản nháp.");
-    }catch(e:any){setOcrStatus("Không đọc được ảnh. Hãy thử ảnh rõ chữ hoặc dán văn bản công thức.");}
-    finally{await worker?.terminate().catch(()=>{});setOcrBusy(false);}
-  }
   const canApply=!(p.space.kind==="household"&&visibility==="private");
-  return <Modal title={initial?"Chỉnh sửa công thức":"Tạo công thức của bạn"} onClose={p.onClose} wide>
+  return <Modal title={initial?"Chỉnh sửa công thức":draft?"Kiểm tra bản nháp công thức AI":"Tạo công thức của bạn"} onClose={p.onClose} wide>
     {!c?(cat.error?<ErrorBox error={cat.error}/>:<Loading/>):
     <form className="stack" onSubmit={e=>{
       e.preventDefault();
@@ -494,45 +478,28 @@ function RecipeForm(
       })();
     }}>
       <section className="line-editor stack">
-        <h3>Nhập công thức từ nguồn có sẵn</h3>
-        <div className="pills">
-          {[["text","Dán văn bản"],["url","Nhập đường dẫn"],["photo","Ảnh công thức (OCR)"]].map(([key,label])=>
-            <button type="button" key={key} className={"chip "+(importMode===key?"on":"")} onClick={()=>{setImportMode(key);setImportConsent(false);setDraftConsent(false);}}>{label}</button>)}
-        </div>
-        {importMode==="text"&&<Field label="Văn bản công thức (có thể sửa)" hint="Ví dụ: Tên món: Cháo gà; Khẩu phần: 2; Thời gian: 30 phút; xuống dòng Nguyên liệu: 200 g gạo..., Cách làm: ...">
-          <textarea rows={7} maxLength={12000} placeholder={"Tên món: Cháo gà\nKhẩu phần: 2\nThời gian: 30 phút\nNguyên liệu:\n200 g Gạo trắng\n0,25 kg Thịt gà\nCách làm:\nVo gạo. Nấu thịt chín hoàn toàn."} value={sourceText} onChange={e=>setSourceText(e.target.value)}/>
-        </Field>}
-        {importMode==="url"&&<Field label="Đường dẫn HTTPS công khai" hint="Chỉ đọc dữ liệu công thức có cấu trúc, không đọc trang yêu cầu đăng nhập; không được thì dán văn bản.">
+        <h3>Nhập công thức từ đường dẫn</h3>
+        <Field label="Đường dẫn HTTPS công khai" hint="Chỉ đọc công thức có dữ liệu cấu trúc từ website công khai. Nếu trang không hỗ trợ, hãy điền thủ công các ô bên dưới.">
           <input type="url" placeholder="https://..." value={url} onChange={e=>setUrl(e.target.value)} maxLength={1000}/>
-        </Field>}
-        {importMode==="photo"&&<Field label="Chọn ảnh chụp công thức" hint="OCR xử lý trên thiết bị; văn bản có thể sửa trước khi tách công thức.">
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/bmp" disabled={ocrBusy} onChange={e=>{const f=e.target.files?.[0];if(f)void scanRecipe(f);}}/>
-        </Field>}
-        {ocrStatus&&<div className="notice" role="status">{ocrStatus}</div>}
-        {importMode==="text"&&p.config.geminiEnabled&&<label className="check-label">
-          <input type="checkbox" checked={importConsent} onChange={e=>setImportConsent(e.target.checked)}/> Tôi là người lớn đang thử nghiệm, văn bản là dữ liệu tổng hợp không chứa dữ liệu cá nhân; đồng ý dùng Gemini để tách nguyên văn.
-        </label>}
-        {importMode!=="photo"&&<button type="button" className="btn secondary" disabled={proposal.busy||(importMode==="text"?!sourceText.trim():!url.trim())}
+        </Field>
+        <button type="button" className="btn secondary" disabled={proposal.busy||!url.trim()}
           onClick={()=>void proposal.run(async()=>{
             if(initial&&!window.confirm("Thay nội dung biểu mẫu hiện tại bằng bản nháp mới?"))return;
-            const d=await p.api(path+"/recipe-import",{method:"POST",body:importMode==="url"?{method:"url",url: url.trim()}:
-              {method:"text",text:sourceText,allow_provider:importConsent,synthetic_data:importConsent}});
+            const d=await p.api(path+"/recipe-import",{method:"POST",body:{method:"url",url:url.trim()}});
             applyDraft(d,true);
-          },"Đã tách bản nháp; kiểm tra các dòng chưa rõ.")}><Sparkles size={17}/> Tạo bản nháp từ nguồn</button>}
+          },"Đã tạo bản nháp từ đường dẫn; kiểm tra các trường rồi lưu.")}><Sparkles size={17}/> Tạo bản nháp từ nguồn</button>
         {draftNotice&&<div className="notice"><Info size={18}/>{draftNotice}</div>}
-        {unassigned.length>0&&<details><summary>Đoạn chưa xác định (xem lại nguồn)</summary>
-          <ul>{unassigned.map((l,k)=><li key={k}>{l}</li>)}</ul></details>}
         <Result error={proposal.error} success={proposal.success}/>
       </section>
-      {p.config.geminiEnabled&&<section className="line-editor stack">
-        <b><Sparkles size={17}/> Bản nháp món mới từ AI (chế độ thử nghiệm)</b>
+      {!draft&&draftProvider&&<section className="line-editor stack">
+        <b><Sparkles size={17}/> Bản nháp món mới từ AI {draftProvider==="ollama"?"cục bộ":"(chế độ thử nghiệm)"}</b>
         <Field label="Bạn muốn nấu món gì?"><textarea rows={2} maxLength={600} value={prompt} onChange={e=>setPrompt(e.target.value)}/></Field>
-        <label className="check-label"><input type="checkbox" checked={draftConsent} onChange={e=>setDraftConsent(e.target.checked)}/>
+        {draftProvider==="gemini"&&<label className="check-label"><input type="checkbox" checked={draftConsent} onChange={e=>setDraftConsent(e.target.checked)}/>
           Tôi là người lớn đang thử nghiệm; câu hỏi, tên/đơn vị và lượng kho đều là dữ liệu tổng hợp không chứa thông tin cá nhân; đồng ý gửi tối thiểu tới Gemini.
-        </label>
-        <button type="button" className="btn secondary" disabled={proposal.busy||!draftConsent||!prompt.trim()||Number(servings)<=0}
+        </label>}
+        <button type="button" className="btn secondary" disabled={proposal.busy||(draftProvider==="gemini"&&!draftConsent)||!prompt.trim()||Number(servings)<=0}
           onClick={()=>void proposal.run(async()=>{
-            const d=await p.api(path+"/recipe-draft",{method:"POST",body:{prompt,goal:p.initialGoal??p.me.preferences?.goal??"use_soon",servings:Number(servings),memberIds:p.selectedMembers??[],dietaryGroups:p.dietaryGroups,allow_provider:true,synthetic_data:true}});
+            const d=await p.api(path+"/recipe-draft",{method:"POST",body:{prompt,goal:p.initialGoal??p.me.preferences?.goal??"use_soon",servings:Number(servings),memberIds:p.selectedMembers??[],dietaryGroups:p.dietaryGroups,allow_provider:true,synthetic_data:draftProvider==="gemini"}});
             applyDraft(d,false);
           },"Đã tạo bản nháp AI, chưa lưu dữ liệu.")}><Sparkles size={17}/> Tạo bản nháp AI</button>
       </section>}
@@ -608,8 +575,8 @@ function RecipeForm(
       <Result error={a.error} success={a.success}/>
       {!canApply&&<p className="muted">Công thức riêng tư không thể lên lịch trong kho chung. Chọn “Cùng kho” nếu muốn dùng cho thực đơn nhóm.</p>}
       <div className="button-row">
-        <button className="btn primary" disabled={a.busy||proposal.busy||ocrBusy||!!newFood}>Lưu công thức</button>
-        <button className="btn secondary" type="submit" data-apply="true" disabled={a.busy||proposal.busy||ocrBusy||!!newFood||!canApply}><CalendarDays size={17}/> Lưu và lên món</button>
+        <button className="btn primary" disabled={a.busy||proposal.busy||!!newFood}>Lưu công thức</button>
+        <button className="btn secondary" type="submit" data-apply="true" disabled={a.busy||proposal.busy||!!newFood||!canApply}><CalendarDays size={17}/> Lưu và lên món</button>
       </div>
     </form>}
   </Modal>;
@@ -823,7 +790,7 @@ export function MealPlan(p: PageProps) {
   const path = `/spaces/${space.id}`;
   const feed = useResource(() => api(path + "/meal-plans"), [path, api]);
   const recipes = useResource<Row[]>(() => api(path + "/recipes"), [path, api]);
-  const [date, setDate] = useState(today()),
+  const [date, setDate] = useState(today(space.timezone)),
     [week, setWeek] = useState(false),
     [candidate, setCandidate] = useState<Row | null>(null),
     [edit, setEdit] = useState<Row | null>(null),
@@ -832,6 +799,7 @@ export function MealPlan(p: PageProps) {
     [assist, setAssist] = useState(false);
   const a = useAction(feed.refresh);
   const data = feed.value;
+  const calendarToday = data?.today ?? today(space.timezone);
   const from = week ? date : date,
     to = week ? plusDays(date, 6) : date;
   const entries =
@@ -894,7 +862,7 @@ export function MealPlan(p: PageProps) {
           >
             <ChevronRight />
           </button>
-          <button className="text-btn" onClick={() => setDate(today())}>
+          <button className="text-btn" onClick={() => setDate(calendarToday)}>
             Hôm nay
           </button>
         </div>
@@ -906,7 +874,7 @@ export function MealPlan(p: PageProps) {
       ) : (
         <div className={week ? "week-grid" : "day-grid"}>
           {days.map((day) => (
-            <section className={"card day-card"+(day===today()?" is-today":"")} key={day}>
+            <section className={"card day-card"+(day===calendarToday?" is-today":"")} key={day}>
               <div className="day-heading">
                 <span className="eyebrow">
                   {new Intl.DateTimeFormat("vi-VN", {
@@ -1007,7 +975,7 @@ export function MealPlan(p: PageProps) {
             .filter((pl: Row) => pl.status === "draft")
             .map((pl: Row) => (
               <div className="row between" key={pl.id}>
-                <b>{pl.name}</b>
+                <div><b>{pl.name}</b><p className="muted">{dayLabel(pl.start_on)}{pl.start_on!==pl.end_on?" – "+dayLabel(pl.end_on):""}</p></div>
                 {writable && (
                   <button
                     className="btn small"
@@ -1080,168 +1048,12 @@ export function MealPlan(p: PageProps) {
           {...p}
           date={date}
           week={week}
+          calendarToday={calendarToday}
           onClose={() => setAssist(false)}
-          onDone={feed.refresh}
+          onDone={(start,days)=>{setDate(start);setWeek(days>1);feed.refresh();}}
         />
       )}
     </>
-  );
-}
-function PlanAssist(
-  p: PageProps & {
-    date: string;
-    week: boolean;
-    onClose: () => void;
-    onDone: () => void;
-  },
-) {
-  const path = `/spaces/${p.space.id}`;
-  const [goal, setGoal] = useState(p.me.preferences?.goal ?? "use_soon"),
-    [servings, setServings] = useState("2"),
-    [suggested, setSuggested] = useState<Row[]>([]),
-    [dietGroups,setDietGroups]=useState<DietaryGroup[]>([]),
-    [memberIds,setMemberIds]=useState<string[]>([]),
-    [dietResult,setDietResult]=useState<Row|null>(null);
-  const members=useResource<Row[]>(()=>p.api(path+"/members"),[path]);
-  const a = useAction();
-  const generate = () =>
-    a.run(async () => {
-      const r = await p.api(path + "/recommendations", {
-        method: "POST",
-        body: { goal, servings: Number(servings),dietaryGroups:dietGroups,memberIds },
-      });
-      setDietResult(r);
-      const candidates = r.ranked.filter((r:Row)=>!(p.space.kind==="household"&&r.visibility==="private")).slice(0, p.week?7:3);
-      setSuggested(
-        candidates.map((x: Row, i: number) => ({
-          recipe_id: x.id,
-          name: x.name,
-          availability: x.availability,
-          meal_on: plusDays(p.date, p.week ? i : 0),
-          slot: p.week ? "dinner" : ["breakfast", "lunch", "dinner"][i % 3],
-          servings: Number(servings),
-        })),
-      );
-    }, "Đã tạo gợi ý để chỉnh sửa. Chưa lưu và chưa trừ kho.");
-  return (
-    <Modal
-      title="Gợi ý kế hoạch nấu ăn"
-      subtitle="Xếp hạng theo kho. Các bữa được chỉnh sửa trong kế hoạch nháp; không bảo đảm đủ nguyên liệu cho mọi bữa cùng lúc."
-      wide
-      onClose={p.onClose}
-    >
-      <div className="stack">
-        <Field label="Mục tiêu">
-          <select
-            value={goal}
-            onChange={(e) => {
-              setGoal(e.target.value);
-              setSuggested([]);
-            }}
-          >
-            {goals.map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Số phần">
-          <input
-            type="number"
-            min="1"
-            max="100"
-            value={servings}
-            onChange={(e) => {
-              setServings(e.target.value);
-              setSuggested([]);
-            }}
-          />
-        </Field>
-        {p.space.kind==="household"&&members.value&&<fieldset><legend>Người cùng ăn</legend>
-          {members.value.filter(m=>m.user_id!==p.me.id).map(m=><label className="check-label" key={m.user_id}><input type="checkbox" checked={memberIds.includes(m.user_id)} onChange={e=>{setMemberIds(v=>e.target.checked?[...v,m.user_id]:v.filter(id=>id!==m.user_id));setSuggested([]);setDietResult(null)}}/>{m.display_name}</label>)}
-        </fieldset>}
-        <DietaryPicker value={dietGroups} onChange={g=>{setDietGroups(g);setSuggested([]);setDietResult(null)}} title="Kiêng thêm cho kế hoạch"/>
-        <button
-          className="btn secondary"
-          disabled={a.busy || Number(servings) <= 0}
-          onClick={generate}
-        >
-          <Sparkles size={18} /> Tạo gợi ý
-        </button>
-        {dietResult&&<DietaryResult data={dietResult}/>}
-        {suggested.map((s, i) => (
-          <section className="line-editor" key={i}>
-            <div className="row between">
-              <b>{s.name}</b>
-              <button
-                className="icon-btn danger-text"
-                onClick={() => setSuggested((a) => a.filter((_, j) => i !== j))}
-              >
-                <Trash2 size={18} />
-              </button>
-            </div>
-            <span className={"pill " + availability[s.availability][1]}>
-              {availability[s.availability][0]}
-            </span>
-            <div className="form-grid">
-              <Field label="Ngày">
-                <input
-                  type="date"
-                  min={p.date}
-                  max={plusDays(p.date, p.week ? 6 : 0)}
-                  value={s.meal_on}
-                  onChange={(e) =>
-                    setSuggested((a) =>
-                      a.map((x, j) =>
-                        i === j ? { ...x, meal_on: e.target.value } : x,
-                      ),
-                    )
-                  }
-                />
-              </Field>
-              <Field label="Bữa">
-                <select
-                  value={s.slot}
-                  onChange={(e) =>
-                    setSuggested((a) =>
-                      a.map((x, j) =>
-                        i === j ? { ...x, slot: e.target.value } : x,
-                      ),
-                    )
-                  }
-                >
-                  {Object.entries(slotNames).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-          </section>
-        ))}
-        <Result error={a.error} success={a.success} />
-        {suggested.length > 0 && (
-          <button
-            className="btn primary"
-            disabled={a.busy}
-            onClick={() =>
-              void a.run(async () => {
-                await p.api(path+"/meal-plans/with-entries",{method:"POST",body:{
-                  plan:{name:"Gợi ý "+dayLabel(p.date),period_type:p.week?"week":"day",start_on:p.date,status:"draft",source:"manual"},
-                  entries:suggested.map(s=>({recipe_id:s.recipe_id,meal_on:s.meal_on,slot:s.slot,servings:s.servings,...(memberIds.length?{diners:[p.me.id,...memberIds].map(user_id=>({user_id,serving_factor:1}))}:{})}))
-                }});
-                p.onDone();
-                p.onClose();
-              }, "Đã lưu kế hoạch nháp.")
-            }
-          >
-            Lưu kế hoạch nháp
-          </button>
-        )}
-      </div>
-    </Modal>
   );
 }
 function CookingDialog(

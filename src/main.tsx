@@ -46,6 +46,7 @@ import {
   Qty,
 } from "./ui";
 import { Pantry, IntakeMenu, FoodCover } from "./pantry";
+import { EmptySpaceState } from "./space-management";
 // Defer secondary screens and Socket.IO chat until first use on mobile.
 const Recipes=React.lazy(()=>import("./meals").then(m=>({default:m.Recipes})));
 const MealPlan=React.lazy(()=>import("./meals").then(m=>({default:m.MealPlan})));
@@ -188,12 +189,17 @@ function Workspace({
     [more, setMore] = useState(false),
     [notice, setNotice] = useState(false),
     [change, setChange] = useState(0),
-    [online, setOnline] = useState(navigator.onLine);
+    [online, setOnline] = useState(navigator.onLine),
+    [archivedSpaceIds,setArchivedSpaceIds]=useState<string[]>([]);
   const notifs = useResource<Row[]>(() => api("/notifications"), [api, change]);
+  const availableSpaces=useMemo(()=>spaces.value?.filter(x=>!archivedSpaceIds.includes(x.id))??[],[spaces.value,archivedSpaceIds]);
   useEffect(() => {
-    if (spaces.value?.length && !spaces.value.some((x) => x.id === spaceId))
-      setSpaceId(spaces.value[0].id);
-  }, [spaces.value, spaceId]);
+    if (spaces.value && !availableSpaces.some(x=>x.id===spaceId)) {
+      setSpaceId(availableSpaces[0]?.id??"");
+      setAI(false);setIntake(false);setNotice(false);
+      setPage("home");
+    }
+  }, [availableSpaces, spaces.value, spaceId]);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener("online", update);
@@ -203,7 +209,7 @@ function Workspace({
       window.removeEventListener("offline", update);
     };
   }, []);
-  const selected = spaces.value?.find((x) => x.id === spaceId);
+  const selected = availableSpaces.find(x=>x.id===spaceId);
   const go = (p: string) => {
     setPage(p);
     setMore(false);
@@ -221,7 +227,7 @@ function Workspace({
         <Loading />
       </div>
     );
-  if (me.error || spaces.error || !me.value || !selected)
+  if (me.error || spaces.error || !me.value || !spaces.value)
     return (
       <div className="full-center">
         <Brand />
@@ -234,6 +240,15 @@ function Workspace({
         </button>
       </div>
     );
+  if (!availableSpaces.length)
+    return <EmptySpaceState api={api} refresh={refresh} logout={logout}/>;
+  if (!selected)
+    return <div className="full-center"><Brand/><Loading/></div>;
+  const archived = (id:string) => {
+    setArchivedSpaceIds(ids=>[...ids,id]);
+    if (id===spaceId) {setAI(false);setIntake(false);setNotice(false);}
+    refresh();
+  };
   const props: PageProps = {
     api,
     space: selected,
@@ -261,7 +276,7 @@ function Workspace({
               setIntake(false);
             }}
           >
-            {spaces.value?.map((s) => (
+            {availableSpaces.map((s) => (
               <option value={s.id} key={s.id}>
                 {s.kind === "household" ? "🏡" : "🌿"} {s.name}
               </option>
@@ -314,7 +329,7 @@ function Workspace({
                 setIntake(false);
               }}
             >
-              {spaces.value?.map((s) => (
+              {availableSpaces.map((s) => (
                 <option value={s.id} key={s.id}>
                   {s.name}
                 </option>
@@ -414,7 +429,7 @@ function Workspace({
           ) : page === "stats" ? (
             <Stats {...props} />
           ) : (
-            <SettingsPage {...props} logout={logout} />
+            <SettingsPage {...props} logout={logout} spaces={availableSpaces} onSpaceArchived={archived} />
           )}
           </React.Suspense>
         </main>

@@ -99,6 +99,12 @@ jobs:
         env:
           QA_V14_AUTH_RESULTS: qa-v14-auth-results.json
           QA_V14_AUTH_SCREENSHOTS: qa-v14-auth-screens
+      - run: node tests/v15-ollama-browser.mjs
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
+      - run: node tests/v15-spaces-browser.mjs
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
+      - run: node tests/v15-plan-browser.mjs
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

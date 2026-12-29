@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { PageProps } from "./main";
+import { CreatePersonalSpace } from "./space-management";
 import { today, plusDays, goals, number, money, ApiError, type Row } from "./api";
 import {
   SectionTitle,
@@ -50,7 +51,7 @@ const roleNames: Record<string, string> = {
   member: "Thành viên",
   viewer: "Chỉ xem",
 };
-export function SettingsPage(p: PageProps & { logout: () => void }) {
+export function SettingsPage(p: PageProps & { logout: () => void; spaces:Row[]; onSpaceArchived:(id:string)=>void }) {
   const { api, space, me, config, refresh } = p;
   const path = `/spaces/${space.id}`;
   const [display, setDisplay] = useState(me.display_name),
@@ -71,6 +72,8 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
     ),
     [drag, setDrag] = useState<number | null>(null),
     [newSpace, setNewSpace] = useState(false),
+    [deletingSpace,setDeletingSpace]=useState<Row|null>(null),
+    [deleteConfirmed,setDeleteConfirmed]=useState(false),
     [name, setName] = useState(""),
     [shareConfirmed, setShareConfirmed] = useState(false),
     [joinToken, setJoinToken] = useState(""),
@@ -97,6 +100,7 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
     [api],
   );
   const a = useAction();
+  const ownedSpaces=p.spaces.filter(s=>s.role==="owner");
   const currentPref = notification.value?.find((n) => n.kind === notifKind);
   useEffect(() => {
     setInapp(currentPref?.in_app_enabled ?? true);
@@ -274,11 +278,25 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
       <section className="card settings-section">
         <SectionTitle
           title="Không gian gia đình"
-          description="Chủ kho có thể chuyển kho cá nhân thành kho chung. Người được mời vẫn giữ kho riêng của họ."
+          description="Mỗi tài khoản chỉ sở hữu một không gian hoạt động. Có thể tham gia không gian khác bằng mã mời."
         />
         <p>
           <b>{space.name}</b> · {roleNames[space.role]}
         </p>
+        <div className="stack">
+          <h3>Không gian bạn sở hữu ({ownedSpaces.length})</h3>
+          {ownedSpaces.length>1 && <div className="notice"><Info size={18}/><span>Tài khoản này có nhiều không gian từ phiên bản cũ. Dữ liệu vẫn được giữ nguyên; hãy chọn không gian cần giữ và xóa các không gian không còn sử dụng. Bạn chưa thể tạo thêm.</span></div>}
+          {ownedSpaces.map(owned=><div className="member-row" key={owned.id}>
+            <div className="chat-avatar"><Home size={18}/></div>
+            <div style={{minWidth:0,flex:1}}><b className="break-word">{owned.name}</b><p>{owned.kind==="personal"?"Kho cá nhân":"Kho gia đình"}</p></div>
+            <button type="button" className="btn secondary danger-text" style={{minHeight:44}}
+              aria-label={"Xóa không gian "+owned.name} disabled={a.busy}
+              onClick={()=>{a.clear();setDeleteConfirmed(false);setDeletingSpace(owned);}}>
+              <Trash2 size={18}/> Xóa
+            </button>
+          </div>)}
+          {!ownedSpaces.length && <CreatePersonalSpace api={api} refresh={refresh}/>}
+        </div>
         {space.kind === "personal" && space.role === "owner" && (
           <button className="btn secondary" onClick={() => {
             setName("");
@@ -732,6 +750,35 @@ export function SettingsPage(p: PageProps & { logout: () => void }) {
       <div className="full-span">
         <Result error={a.error} success={a.success} />
       </div>
+      {deletingSpace && (
+        <Modal title="Xóa khỏi không gian hoạt động" onClose={()=>{if(!a.busy){setDeletingSpace(null);setDeleteConfirmed(false);}}}>
+          <form className="stack" onSubmit={e=>{
+            e.preventDefault();
+            const target=deletingSpace;
+            if(!deleteConfirmed)return;
+            void a.run(async()=>{
+              await api("/spaces/"+target.id,{method:"DELETE",body:{confirm_delete:true}});
+              setDeletingSpace(null);setDeleteConfirmed(false);
+              p.onSpaceArchived(target.id);
+            },"Đã xóa khỏi không gian hoạt động.");
+          }}>
+            <div className="notice error"><Trash2 size={20}/><div>
+              <b className="break-word">{deletingSpace.name}</b>
+              <p>Kho, lịch sử nhập/xuất, công thức, thực đơn, danh sách mua sắm, chat và lịch sử AI thuộc không gian này sẽ không còn truy cập được. Tất cả thành viên mất quyền truy cập; mã mời chưa dùng bị thu hồi. Không ảnh hưởng các không gian khác, tài khoản và thiết lập cá nhân.</p>
+              <p>Dữ liệu lịch sử được giữ trong cơ sở dữ liệu, không phải xóa vĩnh viễn. Bạn không thể tự khôi phục trong ứng dụng.</p>
+            </div></div>
+            <label className="row" style={{alignItems:"flex-start",gap:8}}>
+              <input type="checkbox" checked={deleteConfirmed} onChange={e=>setDeleteConfirmed(e.target.checked)}/>
+              <span>Tôi hiểu và đồng ý xóa không gian này khỏi danh sách hoạt động.</span>
+            </label>
+            <Result error={a.error} success={a.success}/>
+            <div className="button-row">
+              <button type="button" className="btn secondary" style={{minHeight:44}} disabled={a.busy} onClick={()=>{setDeletingSpace(null);setDeleteConfirmed(false);}}>Hủy</button>
+              <button className="btn primary" style={{minHeight:44}} disabled={a.busy||!deleteConfirmed}>Xác nhận xóa không gian</button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {newSpace && (
         <Modal
           title="Chuyển kho cá nhân thành kho gia đình"

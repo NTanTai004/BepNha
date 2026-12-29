@@ -50,6 +50,21 @@ Gói miễn phí và quota phụ thuộc tài khoản/dự án/model/vùng và c
 5. Chỉ nhập dữ liệu giả lập. Thanh trạng thái hiện Gemini tự động; bạn có thể tắt để không gửi lượt tiếp theo. Nếu Gemini thành công, tin trả lời mang nhãn **Gemini · gợi ý tham khảo**; nếu thiếu key, tắt AI, hết quota, mạng lỗi hay bị chặn, ứng dụng dùng kết quả thuật toán và thông báo nguyên nhân cụ thể. Không coi thuật toán là Gemini.
 6. Xem bảng "Kho đã kiểm tra" dưới câu trả lời: hạn trên nhãn ưu tiên hơn mốc tham khảo; lô quá hạn thật không đề xuất sử dụng. Kiểm tra lượng ước tính được ghi rõ, chưa rõ ngày không được xem là đảm bảo an toàn. Bấm chọn công thức đã kiểm tra nếu cần lên món và xác nhận ở giao diện riêng.
 
+## Khi Gemini không tự sinh câu trả lời
+
+Trước tiên, xác định server đang chạy kho thật hay demo, không cần xem hoặc gửi key:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:3000/api/config | Select-Object demo,dataSource,geminiEnabled,geminiStatus
+```
+
+- `live_data_disabled`: đang dùng Supabase. Không gọi Gemini Developer API với dữ liệu thật.
+- `test_mode_disabled`: chưa bật `GEMINI_TEST_MODE=1`, không bind loopback hoặc đang production.
+- `missing_key`: thiếu key ở server; sửa .env riêng, không chia sẻ key.
+- `ready`: Gemini đã được bật cho demo; nếu thanh chat hiển thị Thuật toán kho, bấm Bật AI để đổi từ trạng thái tắt đã lưu trong phiên. Nếu một tin nhắn cũ báo fallback, gửi câu hỏi thử **mới**; lịch sử lưu tình trạng tại thời điểm trả lời, không tự viết lại.
+
+`ready` không chứng minh kết nối thành công. Chạy `npm.cmd run test:gemini:live` để kiểm tra đúng một yêu cầu giả lập với key. Dừng server, đặt cả `$env:BEPNHA_LOCAL_DEMO='1'` và `$env:GEMINI_TEST_MODE='1'`, rồi chạy `npm.cmd start` để mở lại demo. Kết quả thực vẫn phải mang nhãn Gemini; lỗi mạng/quota/đầu ra bị chặn luôn ghi rõ fallback.
+
 ## Phạm vi triển khai và nghiệm thu
 
 - REST endpoint chỉ thực hiện một request văn bản có giới hạn thời gian và tốc độ; không gọi công cụ, không duyệt web, không cho mô hình truy cập API nội bộ hay khóa DB.

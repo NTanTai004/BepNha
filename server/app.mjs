@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { authMiddleware } from "./auth.mjs";
 import { routes } from "./routes.mjs";
-import { geminiEnabled } from "./ai-chat.mjs";
+import { geminiEnabled, geminiRuntimeStatus, ollamaRuntimeStatus, chatProvider } from "./ai-chat.mjs";
 import { makeStorage } from "./storage.mjs";
 import { errors, HttpError } from "./validation.mjs";
 import { assertPublicAuthConfig, isVapidPublicKey } from "./security.mjs";
@@ -17,7 +17,8 @@ export function createApp({ db, config, localUsers, notify }) {
     assertPublicAuthConfig(config);
   // Free developer Gemini is restricted to the isolated demo database.
   // Never enable it on a real Auth/PostgreSQL connection, even with a client flag.
-  if (!localUsers || db.mode !== "local-test") {
+  config.geminiLiveDataDisabled = !localUsers || db.mode !== "local-test";
+  if (config.geminiLiveDataDisabled) {
     config.geminiTestMode = false;
     config.geminiKey = null;
   }
@@ -80,6 +81,10 @@ export function createApp({ db, config, localUsers, notify }) {
       demo: Boolean(localUsers),
       dataSource: db.mode,
       geminiEnabled: geminiEnabled(config),
+      geminiStatus: geminiRuntimeStatus(config),
+      ollamaStatus: ollamaRuntimeStatus(config),
+      chatProvider: chatProvider(config),
+      ollamaModel: ollamaRuntimeStatus(config)==="ready" ? config.ollamaModel : null,
       pushEnabled: Boolean(config.pushConfigured && config.workerEnabled),
       vapidPublicKey: config.pushConfigured && isVapidPublicKey(config.vapidPublicKey)
         ? config.vapidPublicKey : null,

@@ -26,7 +26,7 @@ import {
   History,
 } from "lucide-react";
 import type { PageProps } from "./main";
-import { ScheduleDialog } from "./meals";
+import { ScheduleDialog, RecipeForm } from "./meals";
 import { parseChatIntent } from "./chat-intent";
 import { fileBase64, goals, number, type Row } from "./api";
 import {
@@ -146,6 +146,9 @@ export function Chat(p: PageProps) {
       setMessages([]);
       setPins([]);
       setError(e.message);
+      // Archive/revocation can happen before a socket subscription is ready.
+      // Refresh the workspace list on authoritative authorization failure.
+      if(e.status===403||e.status===404)p.refresh();
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
@@ -161,20 +164,25 @@ export function Chat(p: PageProps) {
       auth: { token },
       transports: ["websocket", "polling"],
     });
-    socket.on("connect", () => socket.emit("chat:subscribe", space.id));
-    socket.on("chat:refresh", () => {
-      if (active) void request();
-    });
-    socket.on("chat:access-revoked", () => {
+    const revoked=()=>{
+      if(!active)return;
       requestSeq.current++;
-      intervalRef.current = null;
+      intervalRef.current=null;
       setReply(null);
       setViewShare(null);
       setMessages([]);
       setPins([]);
       setError("Bạn không còn quyền truy cập nhóm chat.");
+      setLoading(false);
       p.refresh();
+    };
+    socket.on("connect", () => socket.emit("chat:subscribe", space.id,(ack:{ok:boolean})=>{
+      if(ack?.ok===false)revoked();
+    }));
+    socket.on("chat:refresh", () => {
+      if (active) void request();
     });
+    socket.on("chat:access-revoked", revoked);
     return () => {
       active = false;
       clearInterval(timer);
@@ -756,10 +764,27 @@ function AssistantText({content}:{content:string}) {
 export function AIChat(p: PageProps & { onClose: () => void }) {
   const { api, space, me, config } = p;
   const path = `/spaces/${space.id}`;
-  const available = config.demo && config.dataSource==="local-test" && config.geminiEnabled;
-  const modeKey = `bepnha-ai-mode:${me.id}:${space.id}`;
+  const provider=config.chatProvider??(config.demo&&config.dataSource==="local-test"&&config.geminiEnabled?"gemini":null);
+  const available=provider==="ollama"||(provider==="gemini"&&config.demo&&config.dataSource==="local-test"&&config.geminiEnabled);
+  const modeKey = `bepnha-ai-mode:${me.id}:${space.id}${provider==="ollama"?":ollama":""}`;
   const [useGemini,setUseGemini]=useState(()=>{try{return available&&sessionStorage.getItem(modeKey)!=="algorithm";}catch{return available;}});
   const auto=available&&useGemini;
+  const providerName=provider==="ollama"?"AI cục bộ":"Gemini";
+  const providerNote = available
+    ? (auto
+      ? provider==="ollama"
+        ? `Ollama trên máy chủ · ${config.ollamaModel??"Qwen3"} · không gọi Gemini. Lần đầu có thể chậm.`
+        : "Gemini tự gọi khi gửi. Chỉ nhập dữ liệu giả lập, phi cá nhân (18+); gói miễn phí có thể dùng dữ liệu cải thiện dịch vụ."
+      : "Bạn đã tắt AI cho phiên này. Chọn Bật AI để tự động gọi lại.")
+    : config.ollamaStatus==="ollama_cloud_guard"
+      ? "AI cục bộ cần bật OLLAMA_NO_CLOUD=1 và khởi động lại Ollama lẫn server."
+      : config.ollamaStatus==="ollama_invalid_model"
+        ? "Chọn model cục bộ được hỗ trợ: qwen2.5:1.5b, qwen3:4b-instruct hoặc qwen2.5:7b."
+        : !config.demo || config.dataSource!=="local-test"
+          ? "Kho thật: Gemini miễn phí chỉ chạy với demo. Bật Ollama để sinh văn bản tự động trên máy chủ."
+          : config.geminiStatus==="missing_key"
+            ? "Demo chưa có GEMINI_API_KEY. Kiểm tra .env rồi khởi động lại server."
+            : "Demo chưa bật Gemini. Đặt GEMINI_TEST_MODE=1, HOST=127.0.0.1 và khởi động lại server.";
   const convs = useResource<Row[]>(() => api(path + "/ai-conversations"),[path]);
   const [conv, setConv] = useState(""),
     [text, setText] = useState(""),
@@ -770,6 +795,8 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     [memberIds,setMemberIds]=useState<string[]>([]),
     [maxMinutes, setMaxMinutes] = useState(String(me.preferences?.max_cook_minutes ?? "")),
     [schedule, setSchedule] = useState<Row | null>(null),
+    [reviewRecipe,setReviewRecipe]=useState<{messageId:string;draft:Row;dinerIds?:string[]}|null>(null),
+    [savedDrafts,setSavedDrafts]=useState<Record<string,Row>>({}),
     [filtersOpen,setFiltersOpen]=useState(false),
     [pending,setPending]=useState<string|null>(null),
     [copied,setCopied]=useState("");
@@ -835,7 +862,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       const cid=conv||(await create(question));
       const body={
         content:question,goal,servings,maxMinutes:maxMinutes?Number(maxMinutes):undefined,
-        allow_provider:auto,synthetic_data:auto,dietaryGroups:turnGroups,memberIds,
+        allow_provider:auto,synthetic_data:auto&&provider==="gemini",dietaryGroups:turnGroups,memberIds,
         ...(dietCatalog.value?{temporaryFoodIds:turnFoods}:{}),
       };
       const signature=JSON.stringify([cid,body]);
@@ -851,7 +878,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
   };
   const toggleMode=()=>{
     const next=!useGemini;setUseGemini(next);
-    try{sessionStorage.setItem(modeKey,next?"gemini":"algorithm");}catch{/* private storage may be disabled */}
+    try{sessionStorage.setItem(modeKey,next?(provider??"algorithm"):"algorithm");}catch{/* private storage may be disabled */}
   };
   const copyText=async(m:Row)=>{
     try{await navigator.clipboard.writeText(m.content);setCopied(m.id);setTimeout(()=>setCopied(v=>v===m.id?"":v),1800);}
@@ -862,7 +889,16 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     {icon:<ShoppingBasket/>,title:"Nấu không cần đi chợ",detail:"Tận dụng thực phẩm sẵn có",prompt:"Gợi ý món đủ nguyên liệu trong kho",goal:"no_purchase"},
     {icon:<Clock/>,title:"Dùng trước khi hết hạn",detail:"Ưu tiên nguyên liệu cần dùng sớm",prompt:"Tìm tất cả nguyên liệu sắp hết hạn và đề xuất món ăn phù hợp để dùng chúng trước khi hết hạn.",goal:"use_soon"},
     {icon:<Sparkles/>,title:"Lập thực đơn",detail:"Chuẩn bị cho những ngày tới",prompt:"Thực đơn tuần này cần mua thêm những nguyên liệu nào?"},
+    ...(space.role!=="viewer"?[{icon:<ChefHat/>,title:"Tạo công thức mới",detail:"AI tạo bản nháp để bạn kiểm tra và lưu",prompt:"Tạo công thức mới từ nguyên liệu trong kho cho 2 phần."}]:[]),
   ];
+  if(reviewRecipe)return <RecipeForm {...p} initialDraft={reviewRecipe.draft}
+    onClose={()=>setReviewRecipe(null)}
+    onDone={(recipe,apply)=>{
+      setSavedDrafts(v=>({...v,[reviewRecipe.messageId]:recipe}));
+      p.refresh();
+      if(apply)setSchedule({...recipe,servings:Number(recipe.base_servings),dinerIds:reviewRecipe.dinerIds});
+      setReviewRecipe(null);
+    }}/>;
   if(schedule)return <ScheduleDialog {...p} recipe={schedule}
     initialServings={schedule.servings??servings}
     initialDiners={schedule.dinerIds?.length?[me.id,...schedule.dinerIds]:undefined}
@@ -871,8 +907,8 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     <div className="assistant-shell">
       <div className="assistant-toolbar">
         <div className="assistant-mode">
-          <span className={"assistant-status "+(auto?"online":"")}><i/>{auto?"Gemini tự động":"Thuật toán kho"}</span>
-          {available&&<button className="assistant-mode-toggle" type="button" disabled={a.busy} onClick={toggleMode} aria-pressed={auto} aria-label={auto?"Chuyển sang thuật toán kho":"Bật tự động Gemini"}>{auto?"Tắt AI":"Bật AI"}</button>}
+          <span className={"assistant-status "+(auto?"online":"")}><i/>{auto?providerName+" tự động":"Thuật toán kho"}</span>
+          {available&&<button className="assistant-mode-toggle" type="button" disabled={a.busy} onClick={toggleMode} aria-pressed={auto} aria-label={auto?"Chuyển sang thuật toán kho":"Bật tự động "+providerName}>{auto?"Tắt AI":"Bật AI"}</button>}
         </div>
         <div className="assistant-history">
           <History size={16}/>
@@ -885,7 +921,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       </div>
       <div className="assistant-privacy">
         <ShieldCheck size={15}/>
-        {available?"AI riêng từng tài khoản · Dữ liệu thử nghiệm 18+, không nhập thông tin cá nhân. Gemini chỉ nhận ngữ cảnh tối thiểu; gói miễn phí có thể dùng dữ liệu cải thiện dịch vụ.":"Trò chuyện riêng tư · Hội thoại AI riêng từng tài khoản, kể cả trong cùng hộ. Chỉ kho được chia sẻ; dữ liệu thật không gửi tới Gemini."}
+        <span>Hội thoại riêng từng tài khoản · {providerNote}</span>
       </div>
       <div className="ai-messages assistant-thread" aria-label="Tin nhắn trợ lý" role="log" aria-live="polite" ref={chatScroll}>
         {convs.error&&<ErrorBox error={convs.error}/>}
@@ -899,14 +935,24 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
           </div>
         ):(
           <>{[...visible].reverse().map(m=>{
-            const own=m.role==="user", gemini=m.structured_result?.provider==="gemini";
+            const own=m.role==="user", gemini=m.structured_result?.provider==="gemini", local=m.structured_result?.provider==="ollama";
             return <div className={"message-row assistant-message "+(own?"own":"")} key={m.id}>
               {!own&&<div className="assistant-avatar"><Sparkles size={17}/></div>}
               <div className="message-wrap">
-                <span className="message-meta">{own?"Bạn":gemini?"Gemini · gợi ý tham khảo":"Thuật toán kho · không phải Gemini"}</span>
+                <span className="message-meta">{own?"Bạn":gemini?"Gemini · gợi ý tham khảo":local?"AI cục bộ · gợi ý tham khảo":m.structured_result?.requested_provider==="ollama"?"Thuật toán kho · không phải AI cục bộ":"Thuật toán kho · không phải Gemini"}</span>
                 <div className="bubble">
                   {own?<p>{m.content}</p>:<AssistantText content={m.content}/>}
-                  {!own&&gemini&&<small className="assistant-caution">AI có thể trả lời sai. Kiểm tra nguyên liệu và nhãn thực tế.</small>}
+                  {!own&&(gemini||local)&&<small className="assistant-caution">AI có thể trả lời sai. Kiểm tra nguyên liệu và nhãn thực tế.</small>}
+                  {!own&&m.structured_result?.recipe_draft&&<section className="line-editor stack" aria-label="Bản nháp công thức AI">
+                    <b>{m.structured_result.recipe_draft.name}</b>
+                    <small>{m.structured_result.recipe_draft.base_servings} phần · {m.structured_result.recipe_draft.cook_minutes} phút</small>
+                    <ul>{(m.structured_result.recipe_draft.ingredients??[]).map((i:Row)=><li key={i.food_id}>{i.food_name}: {number(i.quantity_base)} {i.unit_symbol}{i.optional?" (tùy chọn)":""}</li>)}</ul>
+                    <details><summary>Xem cách làm</summary><ol>{(m.structured_result.recipe_draft.steps??[]).map((step:string,index:number)=><li key={index}>{step}</li>)}</ol></details>
+                    <small className="muted">{savedDrafts[m.id]?"Đã lưu công thức trong thư viện.":"Bản nháp chưa lưu. Kiểm tra thành phần và lượng trước khi nấu."}</small>
+                    {space.role!=="viewer"&&(savedDrafts[m.id]
+                      ?<button className="btn secondary" disabled={a.busy} onClick={()=>setSchedule({...savedDrafts[m.id],servings:Number(savedDrafts[m.id].base_servings),dinerIds:m.structured_result.diner_ids})}>Lên món từ công thức đã lưu</button>
+                      :<button className="btn primary" disabled={a.busy} onClick={()=>setReviewRecipe({messageId:m.id,draft:m.structured_result.recipe_draft,dinerIds:m.structured_result.diner_ids})}>Kiểm tra và lưu công thức</button>)}
+                  </section>}
                   {!own&&m.structured_result&&<DietaryResult data={m.structured_result}/>}
                   {!own&&m.structured_result?.snapshot_date&&<AssistantStockFacts data={m.structured_result}/>}
                   {!own&&space.role!=="viewer"&&m.structured_result?.ranked?.length>0&&<div className="assistant-recipes">
@@ -920,7 +966,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
           })}</>
         )}
         {pending&&!answeredPending&&<>{!storedPending&&<div className="message-row assistant-message own"><div className="message-wrap"><span className="message-meta">Bạn</span><div className="bubble"><p>{pending}</p></div></div></div>}
-          <div className="assistant-typing" role="status"><div className="assistant-avatar"><Sparkles size={17}/></div><span className="assistant-dots"><i/><i/><i/></span><span>{auto?"Gemini đang suy nghĩ…":"Đang kiểm tra kho…"}</span></div></>}
+          <div className="assistant-typing" role="status"><div className="assistant-avatar"><Sparkles size={17}/></div><span className="assistant-dots"><i/><i/><i/></span><span>{auto?providerName+" đang suy nghĩ…":"Đang kiểm tra kho…"}</span></div></>}
       </div>
       <div className="assistant-compose">
         <div className="assistant-context">

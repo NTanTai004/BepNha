@@ -1,5 +1,5 @@
-import { generateRecipeDraft } from "./recipe-ai.mjs";
-import { parseRecipeText, readRecipeUrl, publicRecipeUrl, resolveImportedRecipe, extractRecipeWithGemini } from "./recipe-import.mjs";
+import { generateRecipeDraft, generateLocalRecipeDraft, wantsRecipeDraft } from "./recipe-ai.mjs";
+import { readRecipeUrl, publicRecipeUrl, resolveImportedRecipe } from "./recipe-import.mjs";
 import { Router } from "express";
 import { z } from "zod";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
@@ -20,8 +20,9 @@ import { lookupOpenFoodFacts } from "./barcode-provider.mjs";
 import { decodeFoodImage, foodImageSchema } from "./food-images.mjs";
 import { isAllowedPushEndpoint, pushRegistrationId } from "./security.mjs";
 import { goals, suggestions, loadDietaryPreferences } from "./recommendations.mjs";
+import { suggestMealPlan, addCalendarDays, MAX_PLAN_DAYS } from "./meal-plan-suggestions.mjs";
 import { DIETARY_GROUPS, GROUP_LABELS, uniqueGroups, parseDietaryRestrictions, parseExactFoodRestrictions, effectiveRules, recipeRule, foodRule, classifyFood, normalized } from "../shared/dietary.mjs";
-import { loadAssistantFacts, buildProviderContext, consentedHistory, generateChatAnswer, geminiEnabled, providerStatusLabel } from "./ai-chat.mjs";
+import { loadAssistantFacts, buildProviderContext, consentedHistory, generateChatAnswer, generateOllamaAnswer, chatProvider, ollamaRuntimeStatus, geminiRuntimeStatus, providerStatusLabel } from "./ai-chat.mjs";
 const B = z.boolean();
 const role = z.enum(["member", "viewer"]);
 const slot = z.enum(["breakfast", "lunch", "dinner"]);
@@ -215,6 +216,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
   const providerUsage = new Map();
   // One in-flight provider call per private conversation/idempotency key per process.
   const assistantInFlight = new Map();
+  let localAiBusy=false;
   function checkProviderRate(actorId) {
     const now = Date.now();
     for (const [k, v] of providerUsage)
@@ -229,6 +231,43 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       );
     user.count++;
     providerUsage.set(actorId, user);
+  }
+
+  // Shared catalog/rules for direct draft and conversational new-recipe requests.
+  async function draftContext(c,r,space,b,prompt){
+      const {prefs,groups}=await loadDietaryPreferences(c,space,actor(r),b.memberIds,b.dietaryGroups ?? parseDietaryRestrictions(prompt));
+      const rules=effectiveRules(prefs,groups);
+      rules.excludedNames=prefs.filter(p=>["avoid","allergy"].includes(p.preference)).map(p=>p.food_name);
+      const foods=await all(c,"SELECT f.id,f.name,u.symbol AS unit_symbol,greatest(coalesce(st.available_qty,0)-coalesce(st.estimated_available_qty,0),0) AS known_available_qty FROM foods f JOIN units u ON u.id=f.base_unit_id LEFT JOIN stock_summary st ON st.space_id=$1 AND st.food_id=f.id WHERE f.active AND (f.space_id IS NULL OR f.space_id=$1) ORDER BY CASE WHEN coalesce(st.available_qty,0)>0 THEN 0 ELSE 1 END,f.name",[space]);
+      const ids=b.temporaryFoodIds??parseExactFoodRestrictions(prompt,foods);
+      const selected=foods.filter(f=>ids.includes(f.id));
+      if(selected.length!==new Set(ids).size)throw new HttpError(422,"Thực phẩm cần tránh không thuộc danh mục của kho.","DIETARY_FOOD_SCOPE");
+      for(const f of selected){rules.excluded.add(f.id);rules.excludedNames.push(f.name);}
+      return {foods:foods.filter(f=>foodRule(f,rules).status==="clear").slice(0,100),rules};
+  }
+  const modelSensitiveValues=r=>[r.actor.display_name,r.auth?.email,r.get("Authorization")?.replace(/^Bearer /i,"")];
+  async function withLocalModel(provider,operation){
+    if(provider!=="ollama")return operation();
+    if(localAiBusy)throw Object.assign(Error("Local model busy"),{providerStatus:"ollama_busy"});
+    localAiBusy=true;
+    try{return await operation();}finally{localAiBusy=false;}
+  }
+  async function proposeRecipe(r,b,provider,context,prompt){
+    const {foods,rules}=context;
+    if(!foods.length)throw Object.assign(Error("No matching food"),{providerStatus:"draft_no_foods"});
+    const input={prompt,goal:b.goal,servings:b.servings,maxMinutes:b.maxMinutes,foods,allowProvider:true,sensitiveValues:modelSensitiveValues(r)};
+    let draft;
+    try{
+      draft=await withLocalModel(provider,()=>provider==="ollama"
+        ?generateLocalRecipeDraft(config,input)
+        :generateRecipeDraft(config,input,config.aiFetch??fetch));
+    }catch(e){
+      if(e.providerStatus)throw e;
+      throw Object.assign(Error("Invalid recipe draft"),{providerStatus:"draft_invalid"});
+    }
+    if(recipeRule(draft,draft.ingredients,draft.steps,rules).status!=="clear")
+      throw Object.assign(Error("Dietary review"),{providerStatus:"draft_dietary_review"});
+    return draft;
   }
 
   const actor = (r) => r.actor.id;
@@ -300,7 +339,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
     self((c, r) =>
       all(
         c,
-        "SELECT p.*,f.name FROM user_food_preferences p JOIN foods f ON f.id=p.food_id WHERE p.user_id=$1 AND (f.space_id IS NULL OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id=f.space_id AND m.user_id=$1 AND m.status='active'))",
+        "SELECT p.*,f.name FROM user_food_preferences p JOIN foods f ON f.id=p.food_id WHERE p.user_id=$1 AND (f.space_id IS NULL OR EXISTS (SELECT 1 FROM space_members m JOIN spaces s ON s.id=m.space_id WHERE m.space_id=f.space_id AND m.user_id=$1 AND m.status='active' AND s.archived_at IS NULL))",
         [actor(r)],
       ),
     ),
@@ -406,17 +445,24 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
           actor(r), b.convert_space_id, b.name, b.timezone ?? null,
         ]);
       }
-      // No public API for creating a second pantry after conversion. Bootstrap
-      // already provisions personal space for new profiles.
+      // The database locks the actor and rejects creating a second owned space,
+      // even for simultaneous requests or legacy owners with multiple spaces.
       if (b.convert_space_id || b.confirm_share)
         throw new HttpError(422, "Chỉ chuyển kho cá nhân sang gia đình.", "HOUSEHOLD_CONVERSION_REQUIRED");
-      const owned = await one(c, "SELECT id FROM spaces WHERE owner_id=$1 AND archived_at IS NULL ORDER BY CASE kind WHEN 'personal' THEN 0 ELSE 1 END, created_at LIMIT 1", [actor(r)]);
-      if (owned) return owned;
       return one(c, "SELECT create_space($1,'personal',$2,$3) AS id", [
         actor(r), b.name, b.timezone ?? "Asia/Ho_Chi_Minh",
       ]);
     }),
   );
+  router.delete("/spaces/:space", async (r, res) => {
+    const s = scope(r);
+    const b = schema(r,z.object({confirm_delete:z.literal(true)}));
+    await db.tx(c => one(c,"SELECT archive_space($1,$2,$3) AS id",[actor(r),s,b.confirm_delete]));
+    // The existing authenticated socket fanout rechecks require_member;
+    // every subscribed member (including the owner) loses access.
+    notify(s);
+    res.json({ok:true,id:s});
+  });
   router.get(
     "/spaces/:space/members",
     scoped(false, (c, r, s) =>
@@ -809,26 +855,29 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       ),
     };}),
   );
+  // Public recipe retrieval has its own bounded request allowance; importing
+  // a link must not consume a user's AI conversation quota.
+  const recipeImportUsage = new Map();
+  const checkRecipeImportRate = actorId => {
+    const now=Date.now();
+    for(const [id,v] of recipeImportUsage)if(now-v.start>60000)recipeImportUsage.delete(id);
+    const usage=recipeImportUsage.get(actorId)??{start:now,count:0};
+    if(usage.count>=4||[...recipeImportUsage.values()].reduce((n,v)=>n+v.count,0)>=24)
+      throw new HttpError(429,"Đã đạt giới hạn nhập đường dẫn. Vui lòng thử lại sau.","RECIPE_IMPORT_RATE_LIMIT");
+    usage.count++;recipeImportUsage.set(actorId,usage);
+  };
   router.post("/spaces/:space/recipe-import", async(r,res)=>{
-    const space=scope(r),b=schema(r,z.discriminatedUnion("method",[
-      z.object({method:z.literal("text"),text:text(12000),allow_provider:B.default(false),synthetic_data:B.default(false)}),
-      z.object({method:z.literal("url"),url:z.string().max(1000).url()}),
-    ]));
+    const space=scope(r);
     await db.tx(c=>member(c,r,space,true));
-    let data,provider="local";
-    if(b.method==="url"){
-      checkProviderRate(actor(r));
-      try{data=await readRecipeUrl(b.url);}catch{
-        throw new HttpError(422,"Không đọc được công thức công khai có cấu trúc từ đường dẫn này. Hãy dán văn bản hoặc ảnh công thức.","RECIPE_SOURCE_UNAVAILABLE");
-      }
-    }else{
-      data=parseRecipeText(b.text);
-      if(b.allow_provider){
-        if(!b.synthetic_data||config.geminiTestMode!==true||!config.geminiKey||!config.geminiModel)
-          throw new HttpError(422,"Gemini chỉ bật cho thử nghiệm người lớn với nội dung tổng hợp, không có dữ liệu cá nhân.","AI_TEST_MODE_REQUIRED");
-        checkProviderRate(actor(r));
-        try{data=await extractRecipeWithGemini(config,b.text,config.aiFetch??fetch);provider="gemini";}catch{provider="local_fallback";}
-      }
+    // Older clients may still present the retired import modes. Fail closed:
+    // no parsing, image processing or external AI call takes place.
+    if(["text","photo","image","ocr"].includes(r.body?.method))
+      throw new HttpError(410,"Đã ngừng nhập tự động từ văn bản hoặc ảnh. Hãy dùng đường dẫn công khai hoặc nhập công thức thủ công.","RECIPE_IMPORT_RETIRED");
+    const b=schema(r,z.object({method:z.literal("url"),url:z.string().max(1000).url()}));
+    checkRecipeImportRate(actor(r));
+    let data;
+    try{data=await readRecipeUrl(b.url);}catch{
+      throw new HttpError(422,"Không đọc được công thức công khai có cấu trúc từ đường dẫn này. Hãy nhập thủ công các trường công thức.","RECIPE_SOURCE_UNAVAILABLE");
     }
     const catalog=await db.tx(async c=>{
       await member(c,r,space,true);
@@ -836,7 +885,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         "SELECT f.id,f.name,f.base_unit_id,u.dimension,u.symbol AS unit_symbol,ARRAY(SELECT alias FROM food_aliases a WHERE a.food_id=f.id) AS aliases FROM foods f JOIN units u ON u.id=f.base_unit_id WHERE f.active AND u.active AND (f.space_id IS NULL OR f.space_id=$1)",[space]),
         units:await all(c,"SELECT id,symbol,dimension,factor_to_base FROM units WHERE active")};
     });
-    res.json({...resolveImportedRecipe(data,catalog),provider});
+    res.json({...resolveImportedRecipe(data,catalog),provider:"local"});
   });
   router.post("/spaces/:space/recipe-draft", async (r, res) => {
     const space = scope(r),
@@ -849,49 +898,28 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         422,
         "Bạn cần đồng ý gửi thông tin tối thiểu tới nhà cung cấp AI.",
       );
-    if (!config.geminiKey || !config.geminiModel)
+    const provider=chatProvider(config);
+    if (!provider)
       throw new HttpError(503,"Chưa có API AI; hãy tự tạo công thức hoặc dùng gợi ý theo kho.","AI_PROVIDER_NOT_CONFIGURED");
-    if(config.geminiTestMode!==true||!b.synthetic_data)
+    if(provider==="gemini"&&!b.synthetic_data)
       throw new HttpError(422,"Gemini chỉ bật cho thử nghiệm người lớn với dữ liệu tổng hợp, không có dữ liệu cá nhân.","AI_TEST_MODE_REQUIRED");
-    const {foods,rules}=await db.tx(async(c)=>{
+    const context=await db.tx(async c=>{
       await member(c,r,space,true);
-      const {prefs,groups}=await loadDietaryPreferences(c,space,actor(r),b.memberIds,b.dietaryGroups ?? parseDietaryRestrictions(b.prompt));
-      const rules=effectiveRules(prefs,groups);
-      rules.excludedNames=prefs.filter(p=>["avoid","allergy"].includes(p.preference)).map(p=>p.food_name);
-      const foods=await all(c,"SELECT f.id,f.name,u.symbol AS unit_symbol,greatest(coalesce(st.available_qty,0)-coalesce(st.estimated_available_qty,0),0) AS known_available_qty FROM foods f JOIN units u ON u.id=f.base_unit_id LEFT JOIN stock_summary st ON st.space_id=$1 AND st.food_id=f.id WHERE f.active AND (f.space_id IS NULL OR f.space_id=$1) ORDER BY CASE WHEN coalesce(st.available_qty,0)>0 THEN 0 ELSE 1 END,f.name",[space]);
-      const ids=b.temporaryFoodIds??parseExactFoodRestrictions(b.prompt,foods);
-      const selected=foods.filter(f=>ids.includes(f.id));
-      if(selected.length!==new Set(ids).size)throw new HttpError(422,"Thực phẩm cần tránh không thuộc danh mục của kho.","DIETARY_FOOD_SCOPE");
-      for(const f of selected){rules.excluded.add(f.id);rules.excludedNames.push(f.name);}
-      return {foods:foods.filter(f=>foodRule(f,rules).status==="clear").slice(0,100),rules};
+      return draftContext(c,r,space,b,b.prompt);
     });
-    if (!foods.length)
+    if (!context.foods.length)
       throw new HttpError(422, "Không có thực phẩm phù hợp trong danh mục.");
     checkProviderRate(actor(r));
     try {
-      const draft = await generateRecipeDraft(
-        config,
-        {
-          prompt: b.prompt,
-          goal: b.goal,
-          servings: b.servings,
-          maxMinutes: b.maxMinutes,
-          foods,
-          allowProvider: true,
-        },
-        config.aiFetch ?? fetch,
-      );
-      if(recipeRule(draft,draft.ingredients,draft.steps,rules).status!=="clear")
-        throw new HttpError(422,"Bản nháp AI nhắc đến thành phần cần tránh hoặc chưa rõ. Hãy chỉnh yêu cầu.","AI_DIETARY_REVIEW");
-      await db.tx((c) => member(c, r, space, true));
+      const draft=await proposeRecipe(r,b,provider,context,b.prompt);
+      await db.tx(c=>member(c,r,space,true));
       res.json(draft);
-    } catch (e) {
-      if (e instanceof HttpError || e.code === "42501") throw e;
-      throw new HttpError(
-        503,
-        "AI chưa tạo được bản nháp đúng cấu trúc/định lượng. Hãy thử lại hoặc nhập công thức bằng tay.",
-        "AI_DRAFT_INVALID",
-      );
+    } catch(e){
+      if(e instanceof HttpError||e.code==="42501")throw e;
+      const status=e.providerStatus;
+      if(status==="draft_dietary_review"||status==="draft_no_foods")
+        throw new HttpError(422,providerStatusLabel(status),"AI_DIETARY_REVIEW");
+      throw new HttpError(503,status?providerStatusLabel(status):"AI chưa tạo được bản nháp đúng cấu trúc/định lượng. Hãy thử lại hoặc nhập công thức bằng tay.","AI_DRAFT_INVALID");
     }
   });
   router.post(
@@ -987,7 +1015,10 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       const turnGroups=uniqueGroups(b.dietaryGroups ?? parseDietaryRestrictions(b.content));
       b.dietaryGroups=turnGroups;
       const key = requestKey(r);
+      const selectedProvider=chatProvider(config);
+      const recipeRequested=wantsRecipeDraft(b.content);
       const settingsDigest = digest(JSON.stringify({
+        ...(selectedProvider==="ollama"?{chatProvider:"ollama"}:{}),
         goal: b.goal,
         servings: b.servings,
         maxMinutes: b.maxMinutes ?? null,
@@ -1016,7 +1047,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         )) throw new HttpError(409,"Khóa câu hỏi đã dùng cho nội dung hoặc thiết lập khác.");
         return existing;
       };
-      const providerReady=b.allow_provider && b.synthetic_data && geminiEnabled(config);
+      const providerReady=b.allow_provider && (selectedProvider==="ollama" || (selectedProvider==="gemini" && b.synthetic_data));
       const prepared=await db.tx(async c=>{
         await member(c,r,s,false);
         must(await one(c,"SELECT id FROM ai_conversations WHERE id=$1 AND space_id=$2 AND user_id=$3 AND archived_at IS NULL",
@@ -1029,11 +1060,14 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         const temporaryFoodIds=b.temporaryFoodIds??parseExactFoodRestrictions(b.content,await all(c,"SELECT id,name FROM foods WHERE active AND (space_id IS NULL OR space_id=$1)",[s]));
         const data=await suggestions(c,s,actor(r),{...b,temporaryFoodIds});
 
-        const facts=await loadAssistantFacts(c,s,actor(r),b,b.content,{includeProviderContext:providerReady});
+        const facts=await loadAssistantFacts(c,s,actor(r),b,b.content,{includeProviderContext:providerReady&&!recipeRequested});
+        const role=recipeRequested?await one(c,"SELECT role FROM space_members WHERE space_id=$1 AND user_id=$2 AND status='active'",[s,actor(r)]):null;
+        const draftAllowed=recipeRequested&&role&&["owner","member"].includes(role.role);
+        const recipeContext=providerReady&&draftAllowed?await draftContext(c,r,s,{...b,temporaryFoodIds},b.content):null;
         facts.excluded=[...new Set([...facts.excluded,...data.temporaryFoodNames])];
         return {
-          data,facts,userMessageId:userMessage.id,
-          history:providerReady?consentedHistory(rows,userMessage.id):[],
+          data,facts,userMessageId:userMessage.id,draftAllowed,recipeContext,
+          history:providerReady&&!recipeRequested?consentedHistory(rows,userMessage.id,selectedProvider==="ollama"?2:4,selectedProvider):[],
         };
       });
       if(prepared.existing){res.json(prepared.existing);return;}
@@ -1047,19 +1081,30 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         return;
       }
       const complete=async()=>{
-        const {data,facts,history,userMessageId}=prepared;
+        const {data,facts,history,userMessageId,draftAllowed,recipeContext}=prepared;
+        let recipeDraft=null;
         let answer=deterministicAnswer(data,facts);
         let provider="algorithm";
-        let providerStatus=!b.allow_provider?"not_consented":
-          !b.synthetic_data?"synthetic_required":
-          !geminiEnabled(config)?"not_configured":"provider_unavailable";
-        if(providerReady){
+        const runtimeStatus=config.ollamaLocalEnabled&&!selectedProvider?ollamaRuntimeStatus(config):geminiRuntimeStatus(config);
+        let providerStatus=!selectedProvider?runtimeStatus:
+          !b.allow_provider?"not_consented":
+          selectedProvider==="gemini"&&!b.synthetic_data?"synthetic_required":"provider_unavailable";
+        if(recipeRequested&&!draftAllowed)providerStatus="draft_viewer";
+        else if(providerReady){
           try {
             checkProviderRate(actor(r));
-            answer=await generateChatAnswer(config,{
-              question:b.content,context:buildProviderContext(facts,data,b),history,
+            if(recipeRequested){
+              recipeDraft=await proposeRecipe(r,b,selectedProvider,recipeContext,b.content);
+              // The draft itself is structured metadata, not a saved recipe. The
+              // user must explicitly open the review form and submit /recipes.
+              answer="Đã tạo bản nháp công thức **"+recipeDraft.name+"** ("+recipeDraft.base_servings+" phần, "+recipeDraft.cook_minutes+" phút). Hãy mở bản nháp, kiểm tra định lượng và bước nấu rồi lưu nếu phù hợp. Công thức chưa có trong thư viện và chưa làm thay đổi kho.";
+              provider=selectedProvider;providerStatus="success";
+            }else{
+            const input={
+              question:b.content,context:buildProviderContext(facts,data,b,{compact:selectedProvider==="ollama"}),history,
               sensitiveValues:[r.actor.display_name,r.auth?.email,r.get("Authorization")?.replace(/^Bearer /i,"")],
-            });
+            };
+            answer=await withLocalModel(selectedProvider,()=>selectedProvider==="ollama"?generateOllamaAnswer(config,input):generateChatAnswer(config,input));
             // The model may still ignore instructions; conservatively refuse free
             // text containing a blocked food/group, while verified cards remain authoritative.
             const groups=classifyFood(answer).groups;
@@ -1067,20 +1112,26 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
             if(groups.some(g=>data.dietaryGroups.includes(g)) ||
               facts.excluded.some(x=>normalized(x)&&answerWords.includes(" "+normalized(x)+" "))) {
               answer=deterministicAnswer(data,facts);providerStatus="dietary_guard";
-            } else { provider="gemini";providerStatus="success"; }
+            } else { provider=selectedProvider;providerStatus="success"; }
+            }
           }catch(e){
             // Never echo upstream exception text (may contain request/key details).
-            providerStatus=e.providerStatus ?? (e.code==="AI_RATE_LIMIT"?"rate_limited":"provider_unavailable");
+            providerStatus=e.providerStatus ?? (e.code==="AI_RATE_LIMIT"?
+              (selectedProvider==="ollama"?"ollama_rate_limited":"rate_limited"):
+              (selectedProvider==="ollama"?"ollama_unavailable":"provider_unavailable"));
           }
         }
-        if(provider!=="gemini") answer=providerStatusLabel(providerStatus)+"\n\n"+answer;
+        if(provider==="algorithm") answer=providerStatusLabel(providerStatus)+"\n\n"+(recipeRequested?"Chưa có bản nháp công thức mới. Hãy tạo thủ công hoặc bật AI và thử lại; không có công thức nào được lưu.\n\n":"")+answer;
         const structured={
           reply_to_request:key,
           settings_digest:settingsDigest,
           provider,
+          ...(selectedProvider?{requested_provider:selectedProvider}:{}),
           provider_status:providerStatus,
+          ...(recipeRequested?{recipe_requested:true}:{}),
+          ...(recipeDraft?{recipe_draft:recipeDraft}:{}),
           provider_context_version:1,
-          ...(provider==="gemini"?{provider_history_user_id:userMessageId}:{}),
+          ...(provider!=="algorithm"&&!recipeRequested?{provider_history_user_id:userMessageId}:{}),
           snapshot_date:facts.snapshot_date,
           expiry_window_days:facts.expiry_window_days,
           expiry_focus:facts.expiry_focus,
@@ -1119,9 +1170,19 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       finally {if(assistantInFlight.get(flightKey)?.promise===promise)assistantInFlight.delete(flightKey);}
     },
   );
+  router.post("/spaces/:space/meal-plan-suggestions",scoped(true,async(c,r,s)=>{
+    const b=schema(r,reqZ.extend({
+      servings:z.coerce.number().min(0.1).max(100).refine(n=>Math.abs(n*1000-Math.round(n*1000))<1e-6,"Tối đa 3 chữ số thập phân").default(2),
+      maxMinutes:z.coerce.number().int().positive().max(1440).optional(),
+      start_on:date,days:z.number().int().min(1).max(MAX_PLAN_DAYS),slots:z.array(slot).min(1).max(3)
+        .refine(v=>new Set(v).size===v.length,"Bữa không được trùng"),
+    }));
+    return suggestMealPlan(c,s,actor(r),b);
+  }));
   router.get(
     "/spaces/:space/meal-plans",
     scoped(false, async (c, r, s) => ({
+      today:(await one(c,"SELECT to_char(local_day($1),'YYYY-MM-DD') today",[s])).today,
       plans: await all(
         c,
         "SELECT id,name,source,period_type,to_char(start_on,'YYYY-MM-DD') AS start_on,to_char(end_on,'YYYY-MM-DD') AS end_on,status FROM meal_plans WHERE space_id=$1 AND status<>'archived' ORDER BY start_on DESC",
@@ -1139,13 +1200,22 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       ),
     })),
   );
+  const planEnd=b=>b.end_on??addCalendarDays(b.start_on,b.period_type==="week"?6:0);
   const planZ=z.object({
     name:text(150),source:z.enum(["manual","ai"]).default("manual"),
-    period_type:z.enum(["day","week"]),start_on:date,status:z.enum(["draft","active"]).default("active"),
-  });
+    period_type:z.enum(["day","week","custom"]),start_on:date,end_on:date.optional(),
+    status:z.enum(["draft","active"]).default("active"),
+  }).refine(b=>{
+    if(b.period_type==="custom"){
+      const min=addCalendarDays(b.start_on,1),max=addCalendarDays(b.start_on,5);
+      return !!(min&&max&&b.end_on&&b.end_on>=min&&b.end_on<=max);
+    }
+    const expected=addCalendarDays(b.start_on,b.period_type==="week"?6:0);
+    return !!expected&&(!b.end_on||b.end_on===expected);
+  },{message:"Khoảng ngày phải đúng 1 ngày, 7 ngày hoặc 2–6 ngày tùy chọn.",path:["end_on"]});
   const createMealPlan=(c,s,r,b)=>one(c,
-    "INSERT INTO meal_plans(space_id,created_by,name,source,period_type,start_on,end_on,status) VALUES($1,$2,$3,$4,$5,$6::date,$6::date+CASE WHEN $5='week' THEN 6 ELSE 0 END,$7) RETURNING id",
-    [s,actor(r),b.name,b.source,b.period_type,b.start_on,b.status]);
+    "INSERT INTO meal_plans(space_id,created_by,name,source,period_type,start_on,end_on,status) VALUES($1,$2,$3,$4,$5,$6::date,$7::date,$8) RETURNING id",
+    [s,actor(r),b.name,b.source,b.period_type,b.start_on,planEnd(b),b.status]);
   router.post("/spaces/:space/meal-plans",scoped(true,(c,r,s)=>createMealPlan(c,s,r,schema(r,planZ))));
   router.patch(
     "/spaces/:space/meal-plans/:id",
@@ -1211,6 +1281,11 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
   }
   router.post("/spaces/:space/meal-plans/with-entries",scoped(true,async(c,r,s)=>{
     const b=schema(r,z.object({plan:planZ,entries:z.array(mealZ.omit({plan_id:true,revision:true})).min(1).max(50)}));
+    // Validate the requested range before writing anything; the SQL trigger
+    // independently guards every entry including direct/legacy entry edits.
+    const end=planEnd(b.plan);
+    if(b.entries.some(e=>e.meal_on<b.plan.start_on||e.meal_on>end))
+      throw new HttpError(422,"Ngày bữa ăn phải nằm trong khoảng kế hoạch.","MEAL_DATE_OUTSIDE_PLAN");
     // All changes in a single transaction; no empty/orphan plan on a rejected entry.
     for(const e of b.entries)await scopedRecipe(c,s,actor(r),e.recipe_id);
     const plan=await createMealPlan(c,s,r,b.plan),entries=[];

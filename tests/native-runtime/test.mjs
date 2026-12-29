@@ -17,6 +17,16 @@ try{
  admin=new pg.Client({host:'127.0.0.1',port,user:'tester',password:adminPassword,database:'postgres',ssl:{rejectUnauthorized:true,ca:await readFile(cert,'utf8')}});await admin.connect();
  await admin.query('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);');
  for(const file of ['01_schema.sql','02_functions.sql','03_supabase.sql','04_catalog_seed.sql','06_verified_storage_reference.sql','07_v11_recipes.sql','08_v11_food_images.sql','09_v11_household.sql','10_v11_schema_ready.sql','11_v12_dietary_groups.sql'])await admin.query(await readFile(repo+'/database/'+file,'utf8'));
+ // Rehearse a legacy owner with multiple spaces before migration, so the
+ // new concurrency test actually exercises the trigger/routine path when
+ // the all-active unique index cannot yet be installed.
+ const legacyAuth=randomUUID();
+ await admin.query('INSERT INTO auth.users(id) VALUES($1)',[legacyAuth]);
+ const legacyOwner=(await admin.query("SELECT bep_nha.ensure_profile($1,'Legacy fixture') id",[legacyAuth])).rows[0].id;
+ await admin.query("SELECT bep_nha.create_space($1,'household','Legacy duplicate fixture')",[legacyOwner]);
+ await admin.query(await readFile(repo+'/database/12_v15_spaces.sql','utf8'));
+ const legacy=(await admin.query("SELECT (SELECT count(*)::int FROM bep_nha.spaces WHERE owner_id=$1 AND archived_at IS NULL) n,to_regclass('bep_nha.uq_active_space_owner_v15') idx",[legacyOwner])).rows[0];
+ assert.equal(legacy.n,2);assert.equal(legacy.idx,null);
  for(const u of users)await admin.query('INSERT INTO auth.users(id) VALUES($1)',[u.id]);
  // Disposable DB only. Generated password matches safe hex; never printed.
  await admin.query("CREATE ROLE qa_runtime LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+runtimePassword+"'; GRANT bep_nha_backend TO qa_runtime; CREATE ROLE qa_worker LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+workerPassword+"'; GRANT bep_nha_worker TO qa_worker;");
@@ -51,5 +61,31 @@ try{
  await workerDb.tx(c=>c.query("INSERT INTO push_deliveries(notification_id,subscription_id,user_id) VALUES($1,$2,$3)",[n,sub.id,owner.id]));
  const claims=await Promise.all([claimPushDelivery(workerDb,n,sub.id),claimPushDelivery(workerDb,n,sub.id)]);
  assert.equal(claims.filter(Boolean).length,1);assert.equal(claims.find(Boolean).attempt_count,1);console.log('PASS NATIVE-DRV-08 two concurrent real pg.Pool worker claims acquire just one attempt; no push sent');
- console.log('NATIVE TLS RUNTIME 8/8 PASS (disposable only, synthetic Auth endpoint, not Supabase Auth or cloud connection).');
+ // Two actual connections contend on the same owner's lock. First commit wins.
+ const outsider=await req('/me',{user:users[1]});
+ const old=(await req('/spaces',{user:users[1]}))[0].id;
+ await req('/spaces/'+old,{user:users[1],method:'DELETE',body:{confirm_delete:true}});
+ let releaseA, announceA, announceB;
+ const aReady=new Promise(r=>announceA=r),bReady=new Promise(r=>announceB=r),holdA=new Promise(r=>releaseA=r);
+ const create="SELECT create_space($1,$2,$3,'Asia/Ho_Chi_Minh') AS id";
+ const a=db.tx(async c=>{const result=(await c.query(create,[outsider.id,'personal','QA concurrent first'])).rows[0];announceA((await c.query('SELECT pg_backend_pid() p')).rows[0].p);await holdA;return result;});
+ let b;
+ try{
+   const aPid=await Promise.race([aReady,a.then(()=>{throw Error('First transaction ended before readiness')})]);
+   b=db.tx(async c=>{announceB((await c.query('SELECT pg_backend_pid() p')).rows[0].p);return c.query(create,[outsider.id,'household','QA concurrent second']);}).then(value=>({value}),error=>({error}));
+   const bPid=await Promise.race([bReady,b.then(()=>{throw Error('Second transaction ended before readiness')})]);
+   let waiting=false;
+   for(let i=0;i<50;i++){
+     waiting=(await admin.query('SELECT $1::int=ANY(pg_blocking_pids($2::int)) waiting',[aPid,bPid])).rows[0].waiting;
+     if(waiting)break;
+     await new Promise(r=>setTimeout(r,30));
+   }
+   assert.ok(waiting,'second create must actually wait on first transaction');
+ }finally{releaseA();}
+ const created=await a,outcome=await b;
+ assert.equal(outcome.error?.code,'23505');
+ assert.deepEqual((await req('/spaces',{user:users[1]})).map(x=>x.id),[created.id]);
+ assert.equal((await req('/spaces/'+created.id+'/inventory',{user:users[1]})).lots.length,0);
+ console.log('PASS NATIVE-DRV-09 concurrent create_space callers serialize even with legacy duplicates and no all-active unique index');
+ console.log('NATIVE TLS RUNTIME 9/9 PASS (disposable only, synthetic Auth endpoint, not Supabase Auth or cloud connection).');
 }catch(e){console.log('FAIL',String(e.message).slice(0,500));process.exitCode=1;}finally{if(appServer)await new Promise(r=>appServer.close(r));if(authServer)await new Promise(r=>authServer.close(r));if(db)await db.close();if(workerDb)await workerDb.close();if(admin)await admin.end();if(started)await cluster.stop();await rm(temp,{recursive:true,force:true});}

@@ -1,0 +1,75 @@
+// Browser UI + real app/SQL routes, isolated synthetic Ollama stub.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createServer} from 'node:net';
+import {mkdtemp,symlink,rm} from 'node:fs/promises';
+import {resolve,join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {chromium} from 'playwright';
+const cwd=await mkdtemp(join(tmpdir(),'bepnha-v15-ollama-ui-'));
+await symlink(resolve('database'),join(cwd,'database'),'dir');await symlink(resolve('dist'),join(cwd,'dist'),'dir');
+const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
+const base='http://127.0.0.1:'+port;
+const child=spawn(process.execPath,['--import',resolve('tests/ollama-browser-fixture.mjs'),resolve('server/index.mjs')],{cwd,env:{...process.env,BEPNHA_LOCAL_DEMO:'1',NODE_ENV:'development',HOST:'127.0.0.1',PORT:String(port),DATABASE_URL:'',SUPABASE_URL:'',SUPABASE_ANON_KEY:'',GEMINI_API_KEY:'',GEMINI_TEST_MODE:'0',OLLAMA_ENABLED:'1',OLLAMA_NO_CLOUD:'1',OLLAMA_MODEL:'qwen3:4b-instruct',VAPID_PRIVATE_KEY:'',VAPID_PUBLIC_KEY:''},stdio:['ignore','pipe','pipe']});
+let logs='',browser;child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+try{
+ let ready=false;for(let i=0;i<300;i++){if(child.exitCode!==null)break;try{if((await fetch(base+'/api/health')).ok){ready=true;break;}}catch{}await sleep(200);}
+ assert.ok(ready,'server did not start '+logs.slice(-300));
+ const cfg=await (await fetch(base+'/api/config')).json();
+ assert.equal(cfg.chatProvider,'ollama');assert.equal(cfg.geminiEnabled,false);
+ const custom=process.env.CHROMIUM_EXECUTABLE;
+ browser=await chromium.launch({headless:true,...(custom?{executablePath:custom,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-zygote','--single-process']}:{})});
+ const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+ page.setDefaultTimeout(20000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base);await page.getByRole('button',{name:/Chủ bếp.*demo1@example\.test/}).click();
+ await page.locator('.page-heading h1').waitFor();
+ await page.getByRole('button',{name:'Trợ lý Bếp Nhà',exact:true}).click();
+ const dialog=page.getByRole('dialog'), input=dialog.getByRole('textbox',{name:'Hỏi trợ lý'}), send=dialog.getByRole('button',{name:'Gửi câu hỏi'});
+ await dialog.getByText('AI cục bộ tự động',{exact:true}).waitFor();
+ assert.equal(await dialog.getByRole('checkbox',{name:/đồng ý|đủ 18 tuổi/i}).count(),0);
+ await input.fill('QA-LOCAL-FIRST');await send.click();
+ await dialog.getByText('AI cục bộ đang suy nghĩ…',{exact:true}).waitFor();
+ await dialog.getByText('AI cục bộ · gợi ý tham khảo',{exact:true}).waitFor();
+ assert.equal(await dialog.locator('.assistant-text strong').last().innerText(),'Gợi ý AI cục bộ thử nghiệm');
+ // Turn 2 uses same history, button is restored only after first response arrives.
+ await input.fill('QA-LOCAL-SECOND');await send.click();
+ await page.waitForFunction(()=>[...document.querySelectorAll('.message-meta')].filter(x=>x.textContent==='AI cục bộ · gợi ý tham khảo').length===2);
+ console.log('PASS V15-LOCAL-UI-01 automatic two-turn local chat and rich label on phone');
+ await dialog.getByRole('button',{name:'Chuyển sang thuật toán kho'}).click();
+ await input.fill('QA-LOCAL-OPTOUT');await send.click();
+ await dialog.getByText('Thuật toán kho · không phải AI cục bộ',{exact:true}).waitFor();
+ await dialog.getByRole('button',{name:'Đóng',exact:true}).click();
+ await page.getByRole('button',{name:'Trợ lý Bếp Nhà',exact:true}).click();
+ await dialog.getByRole('button',{name:'Bật tự động AI cục bộ'}).click();
+ await dialog.getByText('AI cục bộ tự động',{exact:true}).waitFor();
+ await input.fill('QA-OLLAMA-OFFLINE');await send.click();
+ await dialog.getByText(/Ollama chưa chạy hoặc không trả lời được/).waitFor();
+ assert.equal(await dialog.getByText('AI cục bộ · gợi ý tham khảo',{exact:true}).count(),2);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+ assert.deepEqual(errors,[]);
+ console.log('PASS V15-LOCAL-UI-02 opt-out persistence, reenable and explicit fallback; no mobile overflow');
+ const token=cfg.demoUsers[0].token;
+ const api=async path=>{const r=await fetch(base+'/api/v1'+path,{headers:{Authorization:'Bearer '+token}});assert.equal(r.status,200);return r.json()};
+ const personal=(await api('/spaces')).find(s=>s.kind==='personal');
+ const scope='/spaces/'+personal.id, beforeRecipes=(await api(scope+'/recipes')).length,beforeStock=await api(scope+'/inventory');
+ await input.fill('Tạo công thức mới cho 2 phần');await send.click();
+ await dialog.getByRole('button',{name:'Kiểm tra và lưu công thức'}).waitFor();
+ assert.equal((await api(scope+'/recipes')).length,beforeRecipes);
+ assert.deepEqual(await api(scope+'/inventory'),beforeStock);
+ await dialog.getByRole('button',{name:'Kiểm tra và lưu công thức'}).click();
+ await page.getByRole('heading',{name:'Kiểm tra bản nháp công thức AI'}).waitFor();
+ await page.getByLabel('Tên món',{exact:true}).waitFor();
+ assert.equal(await page.getByLabel('Tên món',{exact:true}).inputValue(),'Cơm QA bản nháp AI');
+ await page.getByRole('button',{name:'Đóng',exact:true}).click();
+ await dialog.getByRole('button',{name:'Kiểm tra và lưu công thức'}).click();
+ await page.getByLabel('Tên món',{exact:true}).fill('Cơm QA đã duyệt');
+ await page.getByRole('button',{name:'Lưu công thức',exact:true}).click();
+ await page.getByText('Đã lưu công thức trong thư viện.',{exact:true}).waitFor();
+ const saved=(await api(scope+'/recipes')).find(r=>r.name==='Cơm QA đã duyệt');
+ assert.ok(saved);assert.equal(saved.source,'ai');
+ assert.deepEqual(await api(scope+'/inventory'),beforeStock);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+ console.log('PASS V15-LOCAL-UI-03 explicit new recipe prompt opens editable draft; cancel no write; save enters library without inventory mutation');
+
+}finally{await browser?.close().catch(()=>{});child.kill('SIGTERM');if(child.exitCode===null)await Promise.race([new Promise(r=>child.once('exit',r)),sleep(3500)]);await rm(cwd,{recursive:true,force:true})}

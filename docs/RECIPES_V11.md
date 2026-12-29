@@ -1,5 +1,7 @@
 # Công thức, thực đơn và mua sắm — Bếp Nhà v1.1
 
+> Tài liệu lịch sử v1.1. Từ v1.5 đã ngừng nhập tự động từ văn bản và ảnh OCR theo nghiệm thu người dùng; giữ URL và nhập thủ công. Xem [thay đổi hiện tại](V15_RECIPE_IMPORT.md).
+
 - Ba công thức mẫu v1.0 có khóa UUID SQL không đạt định dạng API. Migration `07_v11_recipes.sql` chỉ xử lý ba mã đã biết, tạo bản mẫu với UUID hợp lệ, xóa các bản cũ không còn tham chiếu và ẩn bản cũ còn liên kết lịch sử. Không sửa lượng nguyên liệu đã chụp snapshot trong thực đơn, không sửa công thức người dùng. Chạy lại migration được.
 - Tạo nhiều nguyên liệu bằng chọn nhiều ô hoặc thêm từng dòng; mỗi dòng có lượng và đơn vị tương thích. Ví dụ 0,25 kg = 250 g. Không tự đổi g sang ml, số lượng quả/cái sang g, hoặc định lượng bằng muỗng/chén thiếu hệ số. Chủ công thức được sửa/xóa công thức của mình (xóa logic để giữ lịch sử); công thức mẫu chung chỉ đọc.
 - Nhập từ văn bản dán vào, ảnh OCR xử lý trên thiết bị (văn bản chỉnh được), hoặc URL HTTPS công khai chứa Schema.org Recipe JSON-LD. URL không được có thông tin đăng nhập, cổng riêng, địa chỉ IP, miền nội bộ; mỗi redirect được kiểm tra lại, IPv4 công khai được xác thực và khóa DNS cho kết nối TLS. Không lấy hình ảnh/trang đăng nhập/trang trả phí hoặc bỏ qua giới hạn site, không trả HTML thô, bỏ tham số URL. Nếu website không có dữ liệu hợp lệ, dán văn bản/ảnh thay thế.

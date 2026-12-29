@@ -11,6 +11,19 @@ const weights = {
 };
 const n = (x) => Number(x ?? 0);
 const round = (n) => Math.round(n * 1e6) / 1e6;
+// Reused by read-only sequential meal-plan simulation to match existing FEFO
+// scoring rules exactly (actual label expiry outranks the reference date).
+export const eligibleLotOn = (l,day) =>
+  l.acquired_on <= day &&
+  (!l.actual_expiry_on || l.actual_expiry_on >= day) &&
+  (l.actual_expiry_on || !l.reference_use_by_on || l.reference_use_by_on >= day);
+export const fefoOrder = (a,b) =>
+  (a.actual_expiry_on || a.reference_use_by_on || "9999-12-31")
+    .localeCompare(b.actual_expiry_on || b.reference_use_by_on || "9999-12-31") ||
+  String(a.acquired_on).localeCompare(String(b.acquired_on)) ||
+  String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) ||
+  String(a.id ?? "").localeCompare(String(b.id ?? ""));
+
 export function scoreRecipes(
   recipes,
   ingredients,
@@ -51,14 +64,7 @@ export function scoreRecipes(
     if(decision.status==="review"){needsReview.push({id:r.id,name:r.name,reasons:decision.reasons});continue;}
     const ing = raw.map((i) => {
       const req = round((n(i.quantity_base) * servings) / n(r.base_servings));
-      const ls = (byFood.get(i.food_id) ?? []).filter(
-        (l) =>
-          l.acquired_on <= today &&
-          (!l.actual_expiry_on || l.actual_expiry_on >= today) &&
-          (l.actual_expiry_on ||
-            !l.reference_use_by_on ||
-            l.reference_use_by_on >= today),
-      );
+      const ls = (byFood.get(i.food_id) ?? []).filter(l=>eligibleLotOn(l,today));
       const total = ls.reduce((a, l) => a + n(l.remaining_qty), 0),
         known = ls
           .filter((l) => !l.is_estimated)
@@ -70,21 +76,7 @@ export function scoreRecipes(
         })
         .reduce((a, l) => a + n(l.remaining_qty), 0);
       // Value only the required portion of eligible lots, in the same FEFO order as cooking.
-      const ordered = [...ls].sort(
-        (a, b) =>
-          (
-            a.actual_expiry_on ||
-            a.reference_use_by_on ||
-            "9999-12-31"
-          ).localeCompare(
-            b.actual_expiry_on || b.reference_use_by_on || "9999-12-31",
-          ) ||
-          String(a.acquired_on).localeCompare(String(b.acquired_on)) ||
-          String(a.created_at ?? "").localeCompare(
-            String(b.created_at ?? ""),
-          ) ||
-          String(a.id ?? "").localeCompare(String(b.id ?? "")),
-      );
+      const ordered = [...ls].sort(fefoOrder);
       let remaining = req,
         cost = 0,
         priceKnown = true;
@@ -196,7 +188,7 @@ export function scoreRecipes(
         : null,
   };
 }
-export async function suggestions(
+export async function loadSuggestionInputs(
   c,
   space,
   actor,
@@ -221,11 +213,20 @@ export async function suggestions(
   const {prefs,groups,activeUsers}=await loadDietaryPreferences(c,space,actor,memberIds,dietaryGroups);
   const temporaryFoods=temporaryFoodIds.length?await all(c,"SELECT id,name FROM foods WHERE active AND (space_id IS NULL OR space_id=$1) AND id=ANY($2::uuid[])",[space,temporaryFoodIds]):[];
   if(temporaryFoods.length!==new Set(temporaryFoodIds).size)throw new HttpError(422,"Thực phẩm cần tránh không thuộc danh mục của kho.","DIETARY_FOOD_SCOPE");
-  const [{ today }] = await all(
+  const [calendar] = await all(
     c,
-    "SELECT to_char(local_day($1),'YYYY-MM-DD') AS today",
+    "SELECT to_char(local_day($1),'YYYY-MM-DD') AS today,kind,timezone FROM spaces WHERE id=$1",
     [space],
   );
+  return {recipes,ingredients,steps,lots,prefs,groups,activeUsers,temporaryFoods,...calendar};
+}
+
+export async function suggestions(
+  c,space,actor,
+  {goal="use_soon",servings=2,maxMinutes,memberIds=[],dietaryGroups=[],temporaryFoodIds=[]}={}
+) {
+  const {recipes,ingredients,steps,lots,prefs,groups,activeUsers,temporaryFoods,today}=await loadSuggestionInputs(
+    c,space,actor,{memberIds,dietaryGroups,temporaryFoodIds});
   return {...scoreRecipes(
     recipes,
     ingredients,

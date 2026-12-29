@@ -89,6 +89,13 @@ export function errors(e, req, res, next) {
         },
         requestId: req.requestId,
       });
+  if (key === "OWNED_SPACE_ALREADY_EXISTS")
+    return res.status(409).json({
+      error: {
+        code: key,
+        message: "Mỗi tài khoản chỉ có thể sở hữu một không gian hoạt động. Hãy xóa không gian đã sở hữu trước khi tạo mới.",
+      }, requestId: req.requestId,
+    });
   if (/STALE|CONFLICT|ALREADY|IMPORTED/.test(key) || e.code === "23505")
     return res
       .status(409)

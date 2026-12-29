@@ -25,5 +25,17 @@ try{
  await outcome('RT-02','Member gets refresh, nonmember does not; SQL read includes committed message',async()=>{let a=0,b=0,c=0;sa.on('chat:refresh',()=>a++);sb.on('chat:refresh',()=>b++);sc.on('chat:refresh',()=>c++);const msg=await req(path+'/chat/messages',0,{method:'POST',body:{body:'QA realtime'},key:randomUUID()});for(let i=0;i<35&&!b;i++)await sleep(80);assert.ok(a>=1&&b>=1);assert.equal(c,0);assert.ok((await req(path+'/chat/messages',1)).messages.some(m=>m.id===msg.id));});
  await outcome('RT-03','Revoke membership disconnects channel, no subsequent chat refresh, HTTP denied',async()=>{let denied=0,updates=0;sb.on('chat:access-revoked',()=>denied++);sb.on('chat:refresh',()=>updates++);await req(path+'/members/'+profile.id,0,{method:'DELETE'});await req(path+'/chat/messages',0,{method:'POST',body:{body:'QA after revocation'},key:randomUUID()});for(let i=0;i<35&&!denied;i++)await sleep(80);assert.equal(denied,1);assert.equal(updates,0);assert.equal((await subscribe(sb,space)).ok,false);await req(path+'/chat/messages',1,{expected:403});});
  await outcome('RT-04','Reconnect after rejoin uses current interval only; retry deduplicates persisted message',async()=>{const inv2=await req(path+'/invitations',0,{method:'POST',body:{email:users[1].email,role:'member'}});await req('/invitations/accept',1,{method:'POST',body:{token:inv2.token}});sb.disconnect();const reconnect=await connect(users[1].token);assert.equal((await subscribe(reconnect,space)).ok,true);assert.equal((await req(path+'/chat/messages',1)).messages.length,0);const key=randomUUID(),body={body:'QA after rejoin'};const m=await req(path+'/chat/messages',0,{method:'POST',body,key});assert.equal((await req(path+'/chat/messages',0,{method:'POST',body,key})).id,m.id);const hist=await req(path+'/chat/messages',1);assert.equal(hist.messages.length,1);assert.equal(hist.messages[0].id,m.id);});
+ await outcome('RT-05','Archive owner space disconnects every subscriber and rejects resubscription',async()=>{
+   const ownerSocket=await connect(users[0].token),memberSocket=await connect(users[1].token);
+   assert.equal((await subscribe(ownerSocket,space)).ok,true);assert.equal((await subscribe(memberSocket,space)).ok,true);
+   let ownerDenied=0,memberDenied=0;
+   ownerSocket.on('chat:access-revoked',()=>ownerDenied++);
+   memberSocket.on('chat:access-revoked',()=>memberDenied++);
+   await req(path,0,{method:'DELETE',body:{confirm_delete:true}});
+   for(let i=0;i<45&&(!ownerDenied||!memberDenied);i++)await sleep(100);
+   assert.equal(ownerDenied,1);assert.equal(memberDenied,1);
+   assert.equal((await subscribe(ownerSocket,space)).ok,false);assert.equal((await subscribe(memberSocket,space)).ok,false);
+   await req(path+'/chat/messages',0,{expected:403});await req(path+'/chat/messages',1,{expected:403});
+ });
 }catch(e){rows.push({id:'RT-INIT',title:'Khởi tạo realtime',status:'FAIL',evidence:e.message});console.log('FAIL RT-INIT',e.message);}
 finally{for(const s of sockets)s.disconnect();child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),sleep(2500)]);await rm(cwd,{recursive:true,force:true});if(process.env.QA_RESULTS)await writeFile(process.env.QA_RESULTS,JSON.stringify(rows,null,2));console.log('QA REALTIME SUMMARY',rows.filter(r=>r.status==='PASS').length+'/'+rows.length);if(rows.some(r=>r.status==='FAIL'))process.exitCode=1;}

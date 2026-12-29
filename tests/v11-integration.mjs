@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {localDb} from '../server/db.mjs';
 import {createApp} from '../server/app.mjs';
+import {recipeFixtureUrl,recipeFixtureRedirectUrl} from './recipe-url-fixture.mjs';
 
 const now=Date.now();
 const day=(n=0)=>new Date(now+7*3600000+n*86400000).toISOString().slice(0,10);
@@ -167,17 +168,23 @@ try{
   // Different transports may represent no-image as 404 or empty resource. Catalog flag is authoritative.
   const catalog=await req(scope('/catalog'));assert.equal(catalog.foods.find(f=>f.id===custom.id).has_image,false);
  });
- await group('V11-QA-08','Pasted recipe becomes editable draft; no write until save, known quantities and missing fields do not guess',async()=>{
+ await group('V15-QA-01','URL-only recipe import becomes editable draft; no write until save, missing fields do not guess',async()=>{
   const p=scope('/recipe-import');
-  const text='Cơm trứng thử\nKhẩu phần: 2\nThời gian: 20 phút\nNguyên liệu:\n200 g Gạo trắng\n2 quả Trứng gà\nCà rốt tùy ý\nCách làm:\n1. Nấu cơm.\n2. Luộc trứng.';
-  const before=await req(scope('/recipes'));
-  const draft=await req(p,{method:'POST',body:{method:'text',text,allow_provider:false}});
+  const before=await req(scope('/recipes')),stockBefore=await req(scope('/inventory'));
+  const providerBefore=requests.length;
+  const draft=await req(p,{method:'POST',body:{method:'url',url:recipeFixtureUrl}});
   assert.equal(draft.status,'draft');assert.ok(draft.name);assert.ok(draft.ingredients.length>=3);assert.ok(draft.steps.length>=2);
   const rice=draft.ingredients.find(i=>i.food_id===ctx.rice);assert.ok(rice);assert.equal(Number(rice.quantity_base),200);
   const egg=draft.ingredients.find(i=>i.food_id===ctx.egg);assert.ok(egg);assert.equal(Number(egg.quantity_base),2);
   const carrot=draft.ingredients.find(i=>i.food_id===ctx.carrot||i.raw?.includes('Cà rốt'));assert.ok(carrot);assert.equal(carrot.quantity_input,null);
   assert.deepEqual(await req(scope('/recipes')),before);
-  for(const url of ['http://127.0.0.1:80/','https://127.0.0.1/','https://[::1]/','https://169.254.169.254/']) await req(p,{user:'member',method:'POST',body:{method:'url',url,allow_provider:false},status:[400,403,422]});
+  assert.deepEqual(await req(scope('/inventory')),stockBefore);
+  for(const method of ['text','photo','image','ocr']){
+    const retired=await req(p,{method:'POST',body:{method,text:'Retired fixture',allow_provider:true,synthetic_data:true},status:410});
+    assert.equal(retired.error.code,'RECIPE_IMPORT_RETIRED');
+  }
+  assert.equal(requests.length,providerBefore,'retired import contacted provider');
+  for(const url of ['https://127.0.0.1/','https://[::1]/','https://169.254.169.254/',recipeFixtureRedirectUrl]) await req(p,{user:'member',method:'POST',body:{method:'url',url,allow_provider:false},status:[400,403,422]});
  });
  await group('V11-QA-09','Multi-ingredient edit/delete with normalized units and immutable meal snapshot',async()=>{
   const p=scope('/recipes');

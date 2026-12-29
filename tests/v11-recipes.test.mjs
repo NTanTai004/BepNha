@@ -6,8 +6,8 @@ import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {localDb} from '../server/db.mjs';
 import {createApp} from '../server/app.mjs';
-import {parseRecipeText,parseIngredientLine,resolveImportedRecipe,extractStructuredRecipe,publicRecipeUrl,isPublicIPv4,readRecipeUrl,extractRecipeWithGemini} from '../server/recipe-import.mjs';
-const recipeText='Tên món: Cháo rau củ thử\nKhẩu phần: 2\nThời gian: 20 phút\nNguyên liệu:\n0,25 kg Gạo trắng\n150 g Cà rốt\n2 muỗng nước mắm\n1 quả Trứng gà\nCách làm:\n1. Vo gạo.\n2. Nấu chín.';
+import {parseIngredientLine,resolveImportedRecipe,extractStructuredRecipe,publicRecipeUrl,isPublicIPv4,readRecipeUrl} from '../server/recipe-import.mjs';
+import {recipeFixtureUrl,recipeFixtureMissingUrl,recipeFixtureNoMetadataUrl,recipeFixtureHtml,recipeFixture} from './recipe-url-fixture.mjs';
 const catalog={foods:[
  {id:'r',name:'Gạo trắng',aliases:['Gạo'],base_unit_id:'g',dimension:'mass'},
  {id:'c',name:'Cà rốt',base_unit_id:'g',dimension:'mass'},
@@ -17,10 +17,11 @@ const catalog={foods:[
 ]};
 const seeds=[1,2,3].map(i=>'40000000-0000-4000-8000-00000000000'+i);
 const legacy=seeds.map(s=>s.replace('-4000-8000-','-0000-0000-'));
-test('V11 recipe text import is read-only, multiple measured lines with unresolved values',()=>{
- const p=parseRecipeText(recipeText);const d=resolveImportedRecipe(p,catalog);
+test('V15 URL structured metadata resolves explicit quantities and leaves missing/ambiguous values for manual review',()=>{
+ const fixture={...recipeFixture,name:'Cháo rau củ thử',recipeIngredient:['0,25 kg Gạo trắng','150 g Cà rốt','2 muỗng nước mắm','1 quả Trứng gà']};
+ const d=resolveImportedRecipe(extractStructuredRecipe(recipeFixtureHtml(fixture)),catalog);
  assert.equal(d.name,'Cháo rau củ thử');assert.equal(d.base_servings,2);assert.equal(d.cook_minutes,20);
- assert.deepEqual(d.steps,['Vo gạo.','Nấu chín.']);assert.equal(d.ingredients.length,4);
+ assert.deepEqual(d.steps,['Nấu cơm.','Luộc trứng.']);assert.equal(d.ingredients.length,4);
  assert.equal(d.ingredients[0].food_id,'r');assert.equal(d.ingredients[0].quantity_base,250);
  assert.equal(d.ingredients[1].quantity_base,150);assert.equal(d.ingredients[2].quantity_input,null);
  assert.equal(d.ingredients[2].food_id,null);assert.equal(d.ingredients[3].quantity_base,1);
@@ -28,8 +29,8 @@ test('V11 recipe text import is read-only, multiple measured lines with unresolv
  assert.equal(parseIngredientLine('100-200 g Gạo trắng').quantity_input,null);
  assert.equal(parseIngredientLine('2 trứng').quantity_input,null);
  assert.equal(parseIngredientLine('Gạo trắng: 25 g').food_name,'Gạo trắng');
- assert.equal(resolveImportedRecipe(parseRecipeText('Tên món: A\nNguyên liệu:\n2 ml Gạo\nCách làm:\nNấu.'),catalog).ingredients[0].quantity_base,null);
- const noMeta=parseRecipeText('Tên món: A\nNguyên liệu:\n20 g Gạo trắng\nCách làm:\nNấu.');
+ assert.equal(resolveImportedRecipe(extractStructuredRecipe(recipeFixtureHtml({...fixture,recipeIngredient:['2 ml Gạo']})),catalog).ingredients[0].quantity_base,null);
+ const noMeta=extractStructuredRecipe(recipeFixtureHtml({...fixture,recipeYield:undefined,cookTime:undefined}));
  assert.equal(noMeta.base_servings,null);assert.equal(noMeta.cook_minutes,null);
 });
 const ld={ '@context':'https://schema.org','@type':'Recipe',name:'Cháo',cookTime:'PT25M',recipeYield:'2 servings',recipeIngredient:['1/2 kg Gạo trắng','2 quả Trứng gà'],recipeInstructions:[{'@type':'HowToStep',text:'Vo gạo.'},{'@type':'HowToSection',itemListElement:[{'@type':'HowToStep',text:'Nấu.'}]}]};
@@ -45,13 +46,6 @@ test('V11 public structured recipe metadata URL importer pins DNS and rejects un
  let contacted=0;await assert.rejects(readRecipeUrl('https://recipes.example.com/soup',{resolve:async()=>[{address:'8.8.8.8',family:4},{address:'127.0.0.1',family:4}],get:async()=>{contacted++;return {html};}}));assert.equal(contacted,0);
  await assert.rejects(readRecipeUrl('https://recipes.example.com/soup',{resolve,get:async()=>{contacted++;return {redirect:'https://127.0.0.1/'};}}));assert.equal(contacted,1);
  await assert.rejects(readRecipeUrl('https://recipes.example.com/soup',{resolve:async h=>[{address:h==='redirect.example.com'?'169.254.169.254':'8.8.8.8',family:4}],get:async()=>({redirect:'https://redirect.example.com/'})}));
-});
-test('V11 Gemini extraction must use literal supplied text (mock provider)',async()=>{
- let called=0;const cfg={geminiKey:'fixture-not-real',geminiModel:'fixture'};
- const payload={name:'Cháo rau củ thử',servings_text:'Khẩu phần: 2',time_text:'Thời gian: 20 phút',ingredients:['0,25 kg Gạo trắng','150 g Cà rốt'],steps:['Vo gạo.','Nấu chín.']};
- const mock=val=>async(url,request)=>{called++;assert.equal(new URL(url).hostname,'generativelanguage.googleapis.com');assert.equal(request.redirect,'error');return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify(val)}]}}]}));};
- assert.equal((await extractRecipeWithGemini(cfg,recipeText,mock(payload))).base_servings,2);
- await assert.rejects(extractRecipeWithGemini(cfg,recipeText,mock({...payload,ingredients:['500 g Gạo trắng']})),/AI_NOT_LITERAL/);await assert.rejects(extractRecipeWithGemini(cfg,recipeText.replace('0,25 kg','1500 g'),mock({...payload,ingredients:['500 g Gạo trắng']})),/AI_NOT_LITERAL/);assert.equal(called,3);
 });
 test('V11 migration upgrades original seed IDs twice, preserving old meal snapshot and user-created recipe', {timeout:120000}, async()=>{
  const db=new PGlite();
@@ -87,7 +81,7 @@ test('V11 migration upgrades original seed IDs twice, preserving old meal snapsh
   assert.ok((await db.query("SELECT conname FROM pg_constraint WHERE conname='recipes_validated_uuid_v11'")).rows.length===1);
  }finally{await db.close();}
 });
-test('V11 real HTTP seed detail, recipe text draft/CRUD, atomic plan, shopping, cooked snapshot', {timeout:120000}, async()=>{
+test('V15 real HTTP seed detail, URL-only draft/CRUD, retired imports, atomic plan, shopping, cooked snapshot', {timeout:120000}, async()=>{
  const users=['owner','other'].map((name,i)=>({id:'69000000-0000-4000-8000-00000000000'+(i+1),token:'fixture-'+name,email:name+'@example.test',email_confirmed_at:new Date().toISOString()}));
  const db=await localDb({authUsers:users});const server=createServer(createApp({db,config:{development:true},localUsers:users}));
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -103,8 +97,18 @@ test('V11 real HTTP seed detail, recipe text draft/CRUD, atomic plan, shopping, 
   const seedList=await req(p+'/recipes');assert.equal(seedList.length,3);
   for(const seed of seedList){const detail=await req(p+'/recipes/'+seed.id);assert.ok(detail.ingredients.length>1);assert.equal(detail.recipe.can_edit,false);await req(p+'/recipes/'+seed.id,null,'DELETE',404);}
   const before=await req(p+'/inventory');
-  const draft=await req(p+'/recipe-import',{method:'text',text:recipeText});
-  assert.equal(draft.status,'draft');assert.equal(draft.ingredients.length,4);assert.equal(draft.ingredients[0].quantity_base,250);assert.deepEqual(await req(p+'/inventory'),before);
+  const draft=await req(p+'/recipe-import',{method:'url',url:recipeFixtureUrl+'?ignored=1#fragment'});
+  assert.equal(draft.status,'draft');assert.equal(draft.ingredients.length,3);assert.equal(draft.ingredients[0].quantity_base,200);
+  assert.equal(draft.ingredients[1].quantity_base,2);assert.equal(draft.ingredients[2].quantity_base,null);assert.equal(draft.source_url,recipeFixtureUrl);
+  const missing=await req(p+'/recipe-import',{method:'url',url:recipeFixtureMissingUrl});
+  assert.equal(missing.base_servings,null);assert.equal(missing.cook_minutes,null);
+  const unsupported=await req(p+'/recipe-import',{method:'url',url:recipeFixtureNoMetadataUrl},'POST',422);assert.equal(unsupported.error.code,'RECIPE_SOURCE_UNAVAILABLE');
+  assert.match(unsupported.error.message,/thủ công/);
+  for(const method of ['text','photo','image','ocr']){
+    const retired=await req(p+'/recipe-import',{method,text:'Never parsed',allow_provider:true,synthetic_data:true},'POST',410);
+    assert.equal(retired.error.code,'RECIPE_IMPORT_RETIRED');
+  }
+  assert.deepEqual(await req(p+'/inventory'),before);
   assert.deepEqual(await req(p+'/recipes'),seedList);
   await req(p+'/recipe-import',{method:'url',url:'https://127.0.0.1'},'POST',422);
   const body={name:'QA recipe import',base_servings:2,cook_minutes:20,visibility:'space',ingredients:[
