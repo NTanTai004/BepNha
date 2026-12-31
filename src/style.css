@@ -2468,3 +2468,10 @@ details > summary {
 
 .assistant-source { display:inline-flex; align-items:center; gap:4px; min-width:0; }
 .assistant-source-label { color:#7a715f; font-size:11px; }
+
+/* Keep repeated AI verification data available on demand, rather than
+   filling each chat bubble with an always-expanded preferences/stock panel. */
+.assistant-check-details { border-top:1px solid var(--line); margin-top:10px; padding-top:8px; }
+.assistant-check-details > summary { cursor:pointer; font-size:.82rem; color:var(--muted); min-height:32px; }
+.assistant-check-details[open] > summary { margin-bottom:8px; }
+.assistant-web-recipes .line-editor .btn { white-space:normal; overflow-wrap:anywhere; }

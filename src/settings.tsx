@@ -829,13 +829,17 @@ export function SettingsPage(p: PageProps & { logout: () => void; spaces:Row[]; 
     </div>
   );
 }
+const exactQty=(v:unknown)=>Number(v).toLocaleString("vi-VN",{maximumFractionDigits:6});
+const discardCost=(v:unknown,currency:string)=>currency==="VND"?Number(v).toLocaleString("vi-VN",{style:"currency",currency:"VND",maximumFractionDigits:2}):`${Number(v).toLocaleString("vi-VN",{maximumFractionDigits:2})} ${currency}`;
 export function Stats(p: PageProps) {
-  const [from, setFrom] = useState(plusDays(today(), -6)),
-    [to, setTo] = useState(today()),
-    [detail, setDetail] = useState(false);
+  const localDay=today(p.space.timezone??"Asia/Ho_Chi_Minh");
+  const [from, setFrom] = useState(plusDays(localDay, -6)),
+    [to, setTo] = useState(localDay),
+    [detail, setDetail] = useState(false),
+    [discardOffset,setDiscardOffset]=useState(0);
   const feed = useResource(
-    () => p.api(`/spaces/${p.space.id}/stats?from=${from}&to=${to}`),
-    [p.space.id, from, to],
+    () => p.api(`/spaces/${p.space.id}/stats?from=${from}&to=${to}&discard_offset=${discardOffset}`),
+    [p.space.id, from, to, discardOffset],
   );
   const data = feed.value;
   const names: Record<string, string> = {
@@ -858,8 +862,9 @@ export function Stats(p: PageProps) {
               key={n}
               className={"chip " + (from === plusDays(to, 1 - n) ? "on" : "")}
               onClick={() => {
-                setTo(today());
-                setFrom(plusDays(today(), 1 - n));
+                setTo(localDay);
+                setFrom(plusDays(localDay, 1 - n));
+                setDiscardOffset(0);
               }}
             >
               {n === 1 ? "Hôm nay" : n === 7 ? "7 ngày" : "30 ngày"}
@@ -872,7 +877,7 @@ export function Stats(p: PageProps) {
               type="date"
               value={from}
               max={to}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => {setFrom(e.target.value);setDiscardOffset(0);}}
             />
           </Field>
           <Field label="Đến ngày">
@@ -880,7 +885,7 @@ export function Stats(p: PageProps) {
               type="date"
               min={from}
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => {setTo(e.target.value);setDiscardOffset(0);}}
             />
           </Field>
         </div>
@@ -903,15 +908,12 @@ export function Stats(p: PageProps) {
                 );
                 const sum = (field: string) =>
                   rows.reduce((a: number, r: Row) => a + Number(r[field]), 0);
+                const outgoingOf=(kinds:string[])=>rows.filter((r:Row)=>kinds.includes(r.kind)).reduce((a:number,r:Row)=>a+Number(r.quantity_out),0);
                 const incoming = sum("quantity_in"),
-                  outgoing = sum("quantity_out"),
-                  discard = rows
-                    .filter((r: Row) => r.kind === "discard")
-                    .reduce(
-                      (a: number, r: Row) => a + Number(r.quantity_out),
-                      0,
-                    ),
-                  max = Math.max(incoming, outgoing, 1);
+                  consumed=outgoingOf(["cook","consume"]),
+                  discard=outgoingOf(["discard"]),
+                  adjusted=outgoingOf(["adjust"]),
+                  max = Math.max(incoming,consumed,discard,adjusted,1);
                 return (
                   <section className="card inset" key={unit}>
                     <span className="eyebrow">ĐƠN VỊ {unit}</span>
@@ -921,15 +923,15 @@ export function Stats(p: PageProps) {
                     <div className="bar-track">
                       <i style={{ width: (incoming / max) * 100 + "%" }} />
                     </div>
-                    <h3>
-                      Dùng/ra {number(outgoing)} {unit}
-                    </h3>
-                    <div className="bar-track terra">
-                      <i style={{ width: (outgoing / max) * 100 + "%" }} />
+                    <h3>Đã nấu / sử dụng {number(consumed)} {unit}</h3>
+                    <div className="bar-track">
+                      <i style={{ width: (consumed / max) * 100 + "%" }} />
                     </div>
-                    <p className="muted">
-                      Trong đó loại bỏ {number(discard)} {unit}.
-                    </p>
+                    <h3>Đã loại bỏ {exactQty(discard)} {unit}</h3>
+                    <div className="bar-track terra">
+                      <i style={{ width: (discard / max) * 100 + "%" }} />
+                    </div>
+                    {adjusted>0&&<p className="muted">Điều chỉnh giảm khi kiểm kê {number(adjusted)} {unit} (không tính là sử dụng hay loại bỏ).</p>}
                   </section>
                 );
               })}
@@ -966,6 +968,28 @@ export function Stats(p: PageProps) {
             ) : (
               <p className="muted">Chưa có chi phí.</p>
             )}
+          </section>
+          <section className="card inset stack">
+            <SectionTitle title="Thực phẩm đã loại bỏ" description="Giao dịch loại bỏ được xác nhận, tách với lượng đã nấu, sử dụng và điều chỉnh kho."/>
+            {data.costs.filter((r:Row)=>r.kind==="discard").map((r:Row,i:number)=><div className="notice" key={i}>
+              <Trash2 size={18}/><div>
+                <b>{r.currency ? `Giá trị lãng phí đã biết (${r.currency})`:"Chưa ghi nhận giá"}</b>
+                <p>{r.known_cost_amount==null?"Không xác định được":discardCost(r.known_cost_amount,r.currency)}</p>
+                {Number(r.unknown_cost_movements)>0&&<small>{r.unknown_cost_movements} giao dịch chưa có giá, không tính là 0 đồng.</small>}
+              </div>
+            </div>)}
+            {data.discarded?.length?data.discarded.map((r:Row)=><article key={r.id} className="simple-row stack small-stack" style={{overflowWrap:"anywhere"}}>
+              <div className="row between" style={{flexWrap:"wrap"}}>
+                <strong>{r.food_name}</strong><b>{r.is_estimated?"≈ ":""}{exactQty(r.quantity)} {r.unit_symbol}</b>
+              </div>
+              <p>Lý do: {r.reason}</p>
+              <small>{r.local_timestamp ? r.local_timestamp.slice(0,10).split("-").reverse().join("/")+" "+r.local_timestamp.slice(11,16):new Date(r.created_at).toLocaleString("vi-VN",{timeZone:p.space.timezone??"Asia/Ho_Chi_Minh"})} · {r.cost_amount==null?"Chưa có giá":discardCost(r.cost_amount,r.currency)}</small>
+            </article>):<Empty title="Chưa có thực phẩm bị loại bỏ trong khoảng ngày này."/>}
+            {(discardOffset>0||data.discarded_has_more)&&<div className="button-row">
+              <button type="button" className="btn secondary small" disabled={discardOffset===0} onClick={()=>setDiscardOffset(Math.max(0,discardOffset-100))}>Trang trước</button>
+              <span className="muted">Trang {discardOffset/100+1}</span>
+              <button type="button" className="btn secondary small" disabled={!data.discarded_has_more} onClick={()=>setDiscardOffset(discardOffset+100)}>Trang sau</button>
+            </div>}
           </section>
           <button className="btn secondary" onClick={() => setDetail(!detail)}>
             {detail ? "Thu gọn" : "Xem chi tiết lịch sử"}
@@ -1034,6 +1058,8 @@ export function Stats(p: PageProps) {
 }
 export function Notifications(p: PageProps & { onClose: () => void }) {
   const feed = useResource<Row[]>(() => p.api("/notifications"), [p.api]);
+  const stock=useResource(()=>p.api(`/spaces/${p.space.id}/inventory`),[p.api,p.space.id]);
+  const currentExpired=stock.value?.lots.filter((l:Row)=>l.expiry_date&&l.expiry_date<(l.local_today??today()))??[];
   const a = useAction(feed.refresh);
   return (
     <Modal
@@ -1041,12 +1067,20 @@ export function Notifications(p: PageProps & { onClose: () => void }) {
       subtitle="Các cảnh báo và lời nhắc theo quyền của tài khoản."
       onClose={p.onClose}
     >
+      {!!currentExpired.length&&<section className="notice error" role="status">
+        <Bell size={20}/><div className="stack small-stack" style={{minWidth:0}}>
+          <b>Cảnh báo kho hiện tại: {currentExpired.length} lô đã hết hạn trên nhãn</b>
+          <span>Kiểm tra và xác nhận loại bỏ trong kho. Không tự động trừ số lượng.</span>
+          <button type="button" className="btn secondary small" onClick={()=>{p.onGo("pantry");p.onClose();}}>Mở kho xử lý</button>
+        </div>
+      </section>}
+      {stock.error&&<small className="muted">Chưa đọc được trạng thái hạn dùng mới nhất.</small>}
       {feed.loading ? (
         <Loading />
       ) : feed.error ? (
         <ErrorBox error={feed.error} />
       ) : !feed.value?.length ? (
-        <Empty title="Bạn chưa có thông báo" />
+        <Empty title={currentExpired.length?"Chưa có lời nhắc đã lưu":"Bạn chưa có thông báo"} />
       ) : (
         feed.value.map((n) => (
           <div
@@ -1058,6 +1092,8 @@ export function Notifications(p: PageProps & { onClose: () => void }) {
               <b>{n.title}</b>
               <p>{n.body}</p>
               <small>{new Date(n.created_at).toLocaleString("vi-VN")}</small>
+              {n.lot_id&&n.lot_remaining_qty!=null&&Number(n.lot_remaining_qty)===0&&<small className="muted">Lô đã được xử lý hết số lượng.</small>}
+              {n.lot_id&&n.space_id===p.space.id&&Number(n.lot_remaining_qty)>0&&<button type="button" className="text-btn" onClick={()=>{p.onGo("pantry");p.onClose();}}>Mở kho kiểm tra</button>}
             </div>
             {!n.read_at && (
               <button

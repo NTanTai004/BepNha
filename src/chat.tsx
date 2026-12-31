@@ -894,6 +894,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
   const key = useRef(crypto.randomUUID());
   const sentSignature = useRef("");
   const sending = useRef(false);
+  const retryReference=useRef<{question:string;id:string}|null>(null);
   const pendingBaseline=useRef(new Set<string>());
   const pendingKey=useRef("");
   const messages = useResource<{id:string;rows:Row[]}>(
@@ -920,7 +921,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       thread.scrollTop+=latest.getBoundingClientRect().top-thread.getBoundingClientRect().top-12;
     }else thread.scrollTop=thread.scrollHeight;
   },[conv,visible.length,visible[0]?.id,pending,a.busy,answeredPending]);
-  const resetDraft=()=>{setText("");setTurnGroups([]);setTurnFoods([]);setFiltersOpen(false);a.clear();key.current=crypto.randomUUID();sentSignature.current="";setPending(null);};
+  const resetDraft=()=>{retryReference.current=null;setText("");setTurnGroups([]);setTurnFoods([]);setFiltersOpen(false);a.clear();key.current=crypto.randomUUID();sentSignature.current="";setPending(null);};
   const chooseConversation=(id:string)=>{initialized.current=true;setDeletingConversation(null);setConv(id);resetDraft();composer.current?.focus();};
   const askDeleteConversation=()=>{
     if(!conv||a.busy)return;
@@ -940,6 +941,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     },"Đã xóa cuộc trò chuyện khỏi lịch sử.");
   };
   const updateText=(value:string)=>{
+    retryReference.current=null;
     setText(value);
     const groups=parseDietaryRestrictions(value), foods=parseExactFoodRestrictions(value,dietCatalog.value?.foods??[]);
     setTurnGroups(groups);setTurnFoods(foods);
@@ -955,17 +957,17 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     const r=await api(path+"/ai-conversations",{method:"POST",body:{title}});
     setConv(r.id);convs.refresh();return r.id;
   };
-  const send=async(e:React.FormEvent)=>{
-    e.preventDefault();
-    if(sending.current||a.busy||deletingConversation||!text.trim())return;
+  const sendQuestion=async(question:string,referenceRecipeId?:string)=>{
+    question=question.trim();
+    if(sending.current||a.busy||deletingConversation||!question)return;
     sending.current=true;
-    const question=text.trim();
     pendingBaseline.current=new Set(visible.map(m=>m.id));pendingKey.current="";
     setPending(question);setText("");setFiltersOpen(false);
     const sent=await a.run(async()=>{
       const cid=conv||(await create(question));
       const body={
         content:question,goal,servings,maxMinutes:maxMinutes?Number(maxMinutes):undefined,recipe_source:recipeSource,
+        ...(referenceRecipeId?{reference_recipe_id:referenceRecipeId}:{}),
         allow_provider:auto,synthetic_data:auto&&provider==="gemini",dietaryGroups:turnGroups,memberIds,
         ...(dietCatalog.value?{temporaryFoodIds:turnFoods}:{}),
       };
@@ -977,9 +979,11 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       key.current=crypto.randomUUID();sentSignature.current="";
       messages.refresh();return true;
     },"");
-    if(!sent)setText(question);
+    if(!sent){setText(question);retryReference.current=referenceRecipeId?{question,id:referenceRecipeId}:null;}
+    else retryReference.current=null;
     sending.current=false;setPending(null);composer.current?.focus();
   };
+  const send=(e:React.FormEvent)=>{e.preventDefault();void sendQuestion(text,retryReference.current?.question===text.trim()?retryReference.current.id:undefined);};
   const toggleMode=()=>{
     const next=!useGemini;setUseGemini(next);
     try{sessionStorage.setItem(modeKey,next?(provider??"algorithm"):"algorithm");}catch{/* private storage may be disabled */}
@@ -1027,7 +1031,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       </div>
       <div className="assistant-privacy">
         <ShieldCheck size={15}/>
-        <span>Hội thoại riêng từng tài khoản · {providerNote}</span>
+        <span>Hội thoại riêng từng tài khoản · {providerNote} · Gợi ý cần kiểm tra nguyên liệu thực tế.</span>
       </div>
       {deletingConversation&&<section className="notice stack" aria-label="Xác nhận xóa cuộc trò chuyện AI" style={{margin:"8px 12px",flexShrink:0}}>
         <strong className="break-word">Xóa “{deletingConversation.title || "Cuộc trò chuyện này"}”?</strong>
@@ -1050,37 +1054,43 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
           </div>
         ):(
           <>{[...visible].reverse().map(m=>{
-            const own=m.role==="user", gemini=m.structured_result?.provider==="gemini", local=m.structured_result?.provider==="ollama", guide=m.structured_result?.provider==="guide", web=m.structured_result?.provider==="web";
+            const own=m.role==="user", gemini=m.structured_result?.provider==="gemini", local=m.structured_result?.provider==="ollama", guide=m.structured_result?.provider==="guide", web=m.structured_result?.provider==="web"||m.structured_result?.provider==="reference",
+              general=m.structured_result?.intent==="general_cooking",reference=m.structured_result?.provider==="reference",
+              dietary=m.structured_result?.saved_preferences,hasDietary=Boolean(dietary?.excluded?.length||dietary?.liked?.length||dietary?.disliked?.length||m.structured_result?.dietary_groups?.length||m.structured_result?.temporary_food_names?.length||m.structured_result?.dietary_excluded_count||m.structured_result?.dietary_review?.length);
             return <div className={"message-row assistant-message "+(own?"own":"")} key={m.id}>
               {!own&&<div className="assistant-avatar"><Sparkles size={17}/></div>}
               <div className="message-wrap">
-                <span className="message-meta">{own?"Bạn":guide?"Hướng dẫn Bếp Nhà":web?(m.structured_result?.web_translated?"Nguồn Internet · AI cục bộ":"Nguồn Internet · TheMealDB"):gemini?"Gemini · gợi ý tham khảo":local?"AI cục bộ · gợi ý tham khảo":m.structured_result?.requested_provider==="ollama"?"Thuật toán kho · không phải AI cục bộ":"Thuật toán kho · không phải Gemini"}</span>
+                <span className="message-meta">{own?"Bạn":guide?"Hướng dẫn Bếp Nhà":reference?"Công thức từ nguồn đã chọn":web?"Nguồn Internet · TheMealDB":general?(local?"AI cục bộ · kiến thức nấu ăn":gemini?"Gemini · kiến thức nấu ăn":"Chưa có câu trả lời AI"):m.structured_result?.recipe_requested&&!m.structured_result?.recipe_draft?"Chưa có bản nháp":gemini?"Gemini · gợi ý tham khảo":local?"AI cục bộ · gợi ý tham khảo":m.structured_result?.requested_provider==="ollama"?"Thuật toán kho · không phải AI cục bộ":"Thuật toán kho · không phải Gemini"}</span>
                 <div className="bubble">
                   {own?<p>{m.content}</p>:<AssistantText content={m.content}/>}
-                  {!own&&(gemini||local)&&<small className="assistant-caution">AI có thể trả lời sai. Kiểm tra nguyên liệu và nhãn thực tế.</small>}
+                  {!own&&(gemini||local)&&!general&&m.structured_result?.expiry_focus&&<small className="assistant-caution">Kiểm tra nguyên liệu và nhãn thực tế.</small>}
                   {!own&&web&&Array.isArray(m.structured_result?.web_recipes)&&m.structured_result.web_recipes.length>0&&<div className="assistant-web-recipes stack" aria-label="Công thức Internet">
                     {m.structured_result.web_recipes.filter((r:Row)=>/^https:\/\/www\.themealdb\.com\/meal\/\d{4,10}$/.test(String(r.source_url))).map((r:Row)=><section className="line-editor stack" key={r.id}>
-                      <b>{r.title_vi||r.title}</b>
-                      {r.title_vi&&r.title_vi!==r.title&&<small className="muted">{r.title}</small>}
-                      {r.brief_vi&&<p>{r.brief_vi}</p>}
+                      <b>{r.title}</b>
                       <PreferenceFit data={r}/>
                       <small>{[r.area,r.category].filter(Boolean).join(" · ")}</small>
                       <details><summary>Xem nguyên liệu theo nguồn</summary><ul>{(r.ingredients??[]).map((i:Row,index:number)=><li key={index}>{i.name}{i.measure?" — "+i.measure:""}</li>)}</ul></details>
+                      {r.instructions&&<details><summary>Cách nấu (nguyên văn)</summary><p style={{whiteSpace:"pre-wrap"}}>{r.instructions}</p></details>}
                       <a className="link" href={r.source_url} target="_blank" rel="noopener noreferrer">Mở công thức gốc tại TheMealDB ↗</a>
+                      {space.role!=="viewer"&&<button type="button" className="btn secondary" disabled={a.busy} onClick={()=>void sendQuestion("Soạn công thức cho món "+r.title,String(r.id))}>Soạn công thức này</button>}
                     </section>)}
                   </div>}
                   {!own&&m.structured_result?.recipe_draft&&<section className="line-editor stack" aria-label="Bản nháp công thức AI">
                     <b>{m.structured_result.recipe_draft.name}</b>
-                    <small>{m.structured_result.recipe_draft.base_servings} phần · {m.structured_result.recipe_draft.cook_minutes} phút</small>
-                    <ul>{(m.structured_result.recipe_draft.ingredients??[]).map((i:Row)=><li key={i.food_id}>{i.food_name}: {number(i.quantity_base)} {i.unit_symbol}{i.optional?" (tùy chọn)":""}</li>)}</ul>
+                    <small>{m.structured_result.recipe_draft.source==="web"?"Khẩu phần, thời gian: cần kiểm tra":m.structured_result.recipe_draft.base_servings+" phần · "+m.structured_result.recipe_draft.cook_minutes+" phút"}</small>
+                    <ul>{(m.structured_result.recipe_draft.ingredients??[]).map((i:Row,index:number)=><li key={index}>{i.raw??(i.food_name+": "+number(i.quantity_base)+" "+i.unit_symbol)}{i.optional?" (tùy chọn)":""}{i.warning&&<small> · {i.warning}</small>}</li>)}</ul>
                     <details><summary>Xem cách làm</summary><ol>{(m.structured_result.recipe_draft.steps??[]).map((step:string,index:number)=><li key={index}>{step}</li>)}</ol></details>
+                    {m.structured_result.recipe_draft.source_url&&<a className="link" href={m.structured_result.recipe_draft.source_url} target="_blank" rel="noopener noreferrer">Mở công thức nguồn ↗</a>}
                     <small className="muted">{savedDrafts[m.id]?"Đã lưu công thức trong thư viện.":"Bản nháp chưa lưu. Kiểm tra thành phần và lượng trước khi nấu."}</small>
                     {space.role!=="viewer"&&(savedDrafts[m.id]
                       ?<button className="btn secondary" disabled={a.busy} onClick={()=>setSchedule({...savedDrafts[m.id],servings:Number(savedDrafts[m.id].base_servings),dinerIds:m.structured_result.diner_ids})}>Lên món từ công thức đã lưu</button>
                       :<button className="btn primary" disabled={a.busy} onClick={()=>setReviewRecipe({messageId:m.id,draft:m.structured_result.recipe_draft,dinerIds:m.structured_result.diner_ids})}>Kiểm tra và lưu công thức</button>)}
                   </section>}
-                  {!own&&m.structured_result&&<DietaryResult data={m.structured_result}/>}
-                  {!own&&m.structured_result?.snapshot_date&&<AssistantStockFacts data={m.structured_result}/>}
+                  {!own&&(hasDietary||m.structured_result?.snapshot_date)&&<details className="assistant-check-details" open={m.structured_result?.expiry_focus?true:undefined}>
+                    <summary>Chi tiết kiểm tra{hasDietary?" · khẩu vị":""}{m.structured_result?.snapshot_date?" · kho":""}</summary>
+                    {hasDietary&&<DietaryResult data={m.structured_result}/>}
+                    {m.structured_result?.snapshot_date&&<AssistantStockFacts data={m.structured_result}/>}
+                  </details>}
                   {!own&&space.role!=="viewer"&&m.structured_result?.ranked?.length>0&&<div className="assistant-recipes">
                     <small>Công thức đã kiểm tra theo kho (chọn để lên món):</small>
                     <div className="pills">{m.structured_result.ranked.slice(0,3).map((r:Row)=><button className="chip" key={r.id} disabled={a.busy} onClick={()=>setSchedule({...r,servings:m.structured_result.servings,dinerIds:m.structured_result.diner_ids})}><Plus size={14}/> Lên món {r.name}</button>)}</div>

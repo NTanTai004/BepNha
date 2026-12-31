@@ -8,7 +8,7 @@ const ORIGIN = "https://www.themealdb.com";
 const plain=x=>normalized(x).normalize("NFD").replace(/\p{M}/gu,"").replace(/đ/g,"d");
 const has=(text,word)=>(" "+text+" ").includes(" "+word+" ");
 const named=[
- ["pho bo","Beef pho"],["pho","pho"],["banh mi","banh mi"],["bun cha","bun cha"],
+ ["ga ran","fried chicken"],["ga chien","fried chicken"],["ga chien gion","fried chicken"],["fried chicken","fried chicken"],["ga nuong","grilled chicken"],["ga hap","steamed chicken"],["ga kho","braised chicken"],["pho bo","Beef pho"],["pho","pho"],["banh mi","banh mi"],["bun cha","bun cha"],
  ["bun bo","bun bo"],["goi cuon","spring rolls"],["cha gio","spring rolls"],["nem ran","spring rolls"],
  ["com chien","fried rice"],["com ga","chicken rice"],["ca ri ga","chicken curry"],["ca ri","curry"],
  ["mi y","pasta"],["spaghetti","spaghetti"],["pasta","pasta"],["pizza","pizza"],
@@ -143,7 +143,20 @@ export async function searchWebRecipes(config,plan,rules={},fetcher=config.recip
  const signal=AbortSignal.timeout(18_000), params={name:"s",area:"a",ingredient:"i",category:"c"};
  const raw=await apiJSON(fetcher,plan.kind==="name"?"search.php":"filter.php",{[params[plan.kind]]:plan.term},signal);
  let rows=[];
- if(plan.kind==="name")rows=raw.slice(0,12).map(parseRecipe).filter(Boolean);
+ if(plan.kind==="name"){
+   rows=raw.slice(0,12).map(parseRecipe).filter(Boolean);
+   // Ingredient matches alone are not relevant to an explicitly requested
+   // dish/method. In particular "gà rán" is not chicken porridge, rice pot,
+   // curry or casserole. Do not fall back to an arbitrary chicken list.
+   const method=String(plan.term).toLowerCase();
+   if(["fried chicken","grilled chicken","steamed chicken","braised chicken"].includes(method)){
+      const word=method.split(" ")[0];
+      rows=rows.filter(r=>{const title=plain(r.title);
+        if(word==="fried")return has(title,"fried chicken")&&!has(title,"stir fried")&&!has(title,"fried rice");
+        return has(title,"chicken")&&has(title,word);
+      });
+   }
+ }
  else{
    const ids=Array.from(new Set(raw.map(x=>String(x?.idMeal??"")).filter(x=>/^\d{4,10}$/.test(x)))).slice(0,8);
    // Fetch a bounded number of public records; 3-way batches, deadline shared.
@@ -164,4 +177,13 @@ export async function searchWebRecipes(config,plan,rules={},fetcher=config.recip
  const recipes=(preferred.length?preferred:scored).sort((a,b)=>preferenceScore(b,rules)-preferenceScore(a,rules)).slice(0,3);
  return {recipes,found:raw.length,filtered:rows.length-eligible.length};
 }
-export function publicRecipeCards(results){return results.map(({instructions,...card})=>card);}
+export function publicRecipeCards(results){return results.map(r=>({...r}));}
+// Only a numeric meal ID selected from this conversation can reach lookup.
+export async function lookupWebRecipe(config,id,rules={},fetcher=config.recipeWebFetch??fetch){
+ if(!recipeWebEnabled(config))throw error("web_disabled");
+ if(!/^\d{4,10}$/.test(String(id)))throw error("web_query_unsupported");
+ const rows=await apiJSON(fetcher,"lookup.php",{i:String(id)},AbortSignal.timeout(10000));
+ const recipe=rows.map(parseRecipe).find(r=>r?.id===String(id));
+ if(!recipe||!relevantToRecipe(recipe,rules))return null;
+ return recipe;
+}

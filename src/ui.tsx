@@ -262,7 +262,7 @@ export function Field({
   );
 }
 export function Expiry({ lot }: { lot: Row }) {
-  const now = today(),
+  const now = lot.local_today ?? today(),
     date = lot.expiry_date || lot.reference_date;
   if (!date) return <span className="pill neutral">Chưa rõ hạn</span>;
   const remain = Math.round((Date.parse(date) - Date.parse(now)) / 86400000);

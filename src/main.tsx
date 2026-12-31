@@ -78,6 +78,7 @@ export type PageProps = {
   refresh: () => void;
   onGo: (page: string) => void;
   onIntake: () => void;
+  refreshStockAlerts?: () => void;
   token: string;
 };
 function App() {
@@ -194,6 +195,8 @@ function Workspace({
     [online, setOnline] = useState(navigator.onLine),
     [archivedSpaceIds,setArchivedSpaceIds]=useState<string[]>([]);
   const notifs = useResource<Row[]>(() => api("/notifications"), [api, change]);
+  const stockAlert=useResource<Row>(()=>spaceId?api(`/spaces/${spaceId}/expiry-count`):Promise.resolve({space_id:"",expired_count:0}),[api,spaceId,change]);
+  const refreshStockAlerts=()=>{notifs.refresh();stockAlert.refresh();};
   const availableSpaces=useMemo(()=>spaces.value?.filter(x=>!archivedSpaceIds.includes(x.id))??[],[spaces.value,archivedSpaceIds]);
   useEffect(() => {
     if (spaces.value && !availableSpaces.some(x=>x.id===spaceId)) {
@@ -259,9 +262,11 @@ function Workspace({
     refresh,
     onGo: go,
     onIntake: () => setIntake(true),
+    refreshStockAlerts,
     token,
   };
-  const unread = notifs.value?.filter((n) => !n.read_at).length ?? 0;
+  const unread = notifs.value?.filter((n) => !n.read_at&&(!n.lot_id||n.lot_remaining_qty==null||Number(n.lot_remaining_qty)>0)).length ?? 0;
+  const expiryWarnings=stockAlert.value?.space_id===spaceId?Number(stockAlert.value.expired_count):0;
   const current = nav.find((n) => n.id === page)!;
   return (
     <div className="shell">
@@ -348,15 +353,16 @@ function Workspace({
             <button
               className="icon-btn notification-btn"
               aria-label="Thông báo"
+              title={expiryWarnings>0?`${expiryWarnings} lô hết hạn trong kho hiện tại`:"Thông báo"}
               onClick={() => {
-                notifs.refresh();
+                refreshStockAlerts();
                 setNotice(true);
               }}
             >
               <Bell size={22} />
-              {unread > 0 && (
+              {unread > 0 ? (
                 <span className="badge-dot">{Math.min(unread, 99)}</span>
-              )}
+              ) : expiryWarnings>0 ? <span className="badge-dot">!</span>:null}
             </button>
             <button
               className="avatar"
@@ -541,9 +547,10 @@ function Dashboard(p: PageProps) {
   if (feed.error || !feed.value) return <ErrorBox error={feed.error} />;
   const { inventory, meal, shopping } = feed.value;
   const lots: Row[] = inventory.lots;
+  const expired=lots.filter(l=>l.expiry_date&&l.expiry_date<(l.local_today??today()));
   const near = lots.filter((l) => {
     const d = l.expiry_date || l.reference_date;
-    return d && d <= plusDays(today(), 3);
+    return !expired.includes(l)&&d && d <= plusDays(l.local_today??today(), 3);
   });
   const meals = meal.entries.filter(
     (e: Row) => e.meal_on === today() && e.status === "planned",
@@ -741,6 +748,13 @@ function Dashboard(p: PageProps) {
         </div>
         <div className="hero-photo"><img src="/foods/family-table-v14.webp" srcSet="/foods/family-table-mobile-v14.webp 640w, /foods/family-table-v14.webp 1100w" sizes="(max-width: 599px) 100vw, (max-width: 900px) 50vw, 55vw" alt="Mâm cơm Việt với gà, rau củ và cơm trắng" fetchPriority="high" decoding="async" width={1100} height={619} /><span className="hero-photo-label"><HeartHandshake size={15}/> Hương vị của nhà</span></div>
       </section>
+      {!!expired.length&&<div className="notice error" role="status">
+        <Clock3 size={20}/><div className="stack small-stack" style={{minWidth:0}}>
+          <b>{expired.length} lô thực phẩm đã hết hạn trên nhãn</b>
+          <span>Không dùng để nấu. Mở kho và xác nhận loại bỏ; kho chưa bị trừ tự động.</span>
+          <button type="button" className="btn secondary small" onClick={()=>onGo("pantry")}>Kiểm tra kho</button>
+        </div>
+      </div>}
       <div className="widgets">
         {chosen.filter((code:string)=>widgetVisuals[code]).map((code: string) => {
           const visual=widgetVisuals[code];

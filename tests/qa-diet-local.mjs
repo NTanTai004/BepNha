@@ -112,7 +112,7 @@ try{
  });
  await check('DIET-20','Gemini mocked text generation receives verified restriction context and cards are filtered',async()=>{
   const convo=await req(p+'/ai-conversations','POST',{title:'QA Gemini dietary'});
-  const body={content:'Hôm nay không ăn cá và không cay, gợi ý món.',goal:'taste',servings:1,allow_provider:true,synthetic_data:true};
+  const body={content:'Hôm nay không ăn cá và không cay, gợi ý món từ kho.',goal:'taste',servings:1,allow_provider:true,synthetic_data:true};
   const answer=await req(p+'/ai-conversations/'+convo.id+'/messages','POST',body);
   assert.equal(answer.structured_result.provider,'gemini');assert.equal(answer.content,simulatedText);
   const context=JSON.parse(providerCalls.at(-1).contents.at(-1).parts[0].text.split('\n').slice(1).join('\n'));

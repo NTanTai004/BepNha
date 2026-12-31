@@ -13,6 +13,7 @@ import {
   Refrigerator,
   Layers3,
   Clock3,
+  AlertTriangle,
 } from "lucide-react";
 import type { PageProps } from "./main";
 import { today, plusDays, dayLabel, number, imageFor, type Row, type Api } from "./api";
@@ -64,6 +65,16 @@ const displayQuantity = (value: unknown, unit: string) => {
   return qty >= 1000 && unit === "g" ? {qty:qty/1000,unit:"kg"} :
     qty >= 1000 && unit === "ml" ? {qty:qty/1000,unit:"l"} : {qty,unit};
 };
+// Server publishes the active space's local day with each lot, rather than
+// comparing a device clock against a different household timezone.
+export const actualExpired = (l:Row) => !!l.expiry_date && l.expiry_date < (l.local_today ?? today());
+export const pastReference = (l:Row) => !l.expiry_date && !!l.reference_date && l.reference_date < (l.local_today ?? today());
+const unitFactor = (c:Catalog,input:string,base:string) =>
+  Number(c.units.find(u=>u.symbol===input)?.factor_to_base ?? 1) /
+  Number(c.units.find(u=>u.symbol===base)?.factor_to_base ?? 1);
+const roundBase = (qty:number) => Math.round(qty*1e6)/1e6;
+const baseQuantityText = (qty:number) => qty.toLocaleString("vi-VN",{maximumFractionDigits:6});
+
 export const blankLine = (c: Catalog, food?: Row): Line => ({
   food_id: food?.id ?? "",
   quantity_input: "",
@@ -643,10 +654,14 @@ export function Pantry(p: PageProps) {
     [filter, setFilter] = useState("all"),
     [selected, setSelected] = useState<string | null>(null),
     [newFood, setNewFood] = useState(false),
-    [ledger, setLedger] = useState(false);
+    [ledger, setLedger] = useState(false),
+    [savedNotice, setSavedNotice] = useState("");
   const data = inventory.value,
     c = catalog.value;
-  if (inventory.loading || catalog.loading) return <Loading />;
+  useEffect(()=>{
+    if(!inventory.loading && data && selected && !data.summary.some((f:Row)=>f.food_id===selected))setSelected(null);
+  },[inventory.loading,data,selected]);
+  if ((inventory.loading && !data) || (catalog.loading && !c)) return <Loading />;
   if (!data || !c) return <ErrorBox error={inventory.error || catalog.error} />;
   const summary: Row[] = data.summary;
   const lots: Row[] = data.lots;
@@ -660,15 +675,33 @@ export function Pantry(p: PageProps) {
             (l) =>
               l.food_id === f.food_id &&
               (l.expiry_date || l.reference_date) &&
-              (l.expiry_date || l.reference_date) <= plusDays(today(), 3),
+              (l.expiry_date || l.reference_date) <= plusDays(l.local_today ?? today(), 3),
           )) ||
+        (filter === "expired" && lots.some(l=>l.food_id===f.food_id && actualExpired(l))) ||
+        (filter === "pastReference" && lots.some(l=>l.food_id===f.food_id && pastReference(l))) ||
         (filter === "low" &&
           data.low.some((l: Row) => l.food_id === f.food_id))),
   );
   const selectedFood = summary.find((f) => f.food_id === selected);
-  const dueLots=lots.filter(l=>(l.expiry_date||l.reference_date)&&(l.expiry_date||l.reference_date)<=plusDays(today(),3)).length;
+  const dueLots=lots.filter(l=>(l.expiry_date||l.reference_date)&&(l.expiry_date||l.reference_date)<=plusDays(l.local_today??today(),3)).length;
+  const expired=lots.filter(actualExpired), past=lots.filter(pastReference);
   return (
     <>
+      <Result error="" success={savedNotice}/>
+      {!!expired.length && <div className="notice error" role="status">
+        <AlertTriangle size={20}/><div className="stack small-stack" style={{minWidth:0}}>
+          <b>{expired.length} lô thực phẩm đã hết hạn trên nhãn</b>
+          <span>Không dùng các lô này để nấu. Mở lô và xác nhận loại bỏ để trừ kho; hệ thống không tự xóa.</span>
+          <button type="button" className="btn small secondary" onClick={()=>{setFilter("expired");setCat("Tất cả");setSearch("");}}>Xem lô hết hạn</button>
+        </div>
+      </div>}
+      {!!past.length && <div className="notice" role="status">
+        <Info size={20}/><div className="stack small-stack" style={{minWidth:0}}>
+          <b>{past.length} lô đã qua mốc bảo quản tham khảo</b>
+          <span>Đây không phải hạn trên nhãn. Kiểm tra tình trạng trước khi quyết định sử dụng hoặc loại bỏ.</span>
+          <button type="button" className="btn small secondary" onClick={()=>{setFilter("pastReference");setCat("Tất cả");setSearch("");}}>Xem lô qua mốc tham khảo</button>
+        </div>
+      </div>}
       <div className="inventory-overview" aria-label="Tổng quan tủ thực phẩm">
         <div className="inventory-stat"><span className="stat-icon"><Refrigerator size={20}/></span><div><strong>{summary.length}</strong><small>Loại thực phẩm</small></div></div>
         <div className="inventory-stat"><span className="stat-icon"><Layers3 size={20}/></span><div><strong>{lots.length}</strong><small>Lô trong kho</small></div></div>
@@ -691,6 +724,8 @@ export function Pantry(p: PageProps) {
         >
           <option value="all">Tất cả trạng thái</option>
           <option value="near">Gần/đã qua hạn hoặc mốc</option>
+          <option value="expired">Hết hạn trên nhãn</option>
+          <option value="pastReference">Qua mốc tham khảo</option>
           <option value="low">Dưới ngưỡng</option>
         </select>
         {space.role !== "viewer" && (
@@ -739,7 +774,7 @@ export function Pantry(p: PageProps) {
                     {fl.length} lô · có thể dùng theo dữ liệu:{" "}
                     {number(displayQuantity(f.available_qty,f.unit_symbol).qty)} {displayQuantity(f.available_qty,f.unit_symbol).unit}
                   </small>
-                  <div className="pills">{fl[0] && <Expiry lot={fl[0]} />}</div>
+                  <div className="pills">{fl.length>0 && <Expiry lot={fl.find(actualExpired)??fl[0]} />}</div>
                 </div>
               </button>
             );
@@ -804,6 +839,7 @@ export function Pantry(p: PageProps) {
           )}
           onClose={() => setSelected(null)}
           refresh={inventory.refresh}
+          onStockSaved={message=>{setSavedNotice(message);p.refreshStockAlerts?.();}}
         />
       )}
     </>
@@ -819,6 +855,7 @@ function LotDialog({
   threshold,
   onClose,
   refresh,
+  onStockSaved,
 }: {
   food: Row;
   lots: Row[];
@@ -829,9 +866,10 @@ function LotDialog({
   threshold?: Row;
   onClose: () => void;
   refresh: () => void;
+  onStockSaved: (message:string) => void;
 }) {
   const [selected, setSelected] = useState<Row | null>(null),
-    [mode, setMode] = useState("consume"),
+    [mode, setMode] = useState("adjust"),
     [amount, setAmount] = useState(""),
     [amountUnit, setAmountUnit] = useState(food.unit_symbol),
     [reason, setReason] = useState(""),
@@ -843,20 +881,36 @@ function LotDialog({
     [reference, setReference] = useState(""),
     [note, setNote] = useState("");
   const action = useAction(refresh);
-  const key = useRef(crypto.randomUUID());
-  const choose = (l: Row) => {
+  const submitted = useRef({fingerprint:"",key:""});
+  const configureMode = (m:string,l:Row,unit:string) => {
+    setMode(m);
+    setAmount(m==="discard"?"0":m==="adjust"?String(Number(l.remaining_qty)/unitFactor(catalog,unit,food.unit_symbol)):"");
+    setReason(m==="discard"?(actualExpired(l)?"Hết hạn trên nhãn":pastReference(l)?"Đã kiểm tra tình trạng và quyết định loại bỏ":"Thực phẩm không còn sử dụng"):
+      m==="adjust"?"Điều chỉnh theo số lượng kiểm kê thực tế":m==="consume"?"Đã sử dụng":m==="increase"?"Kiểm kê bổ sung":"");
+    setAllow(false);
+    setEstimate(Boolean(l.is_estimated));
+    action.clear();
+  };
+  const choose = (l: Row, wantedMode?:string) => {
     setSelected(l);
     setLoc(l.location_id);
     setExpiry(l.expiry_date ?? "");
     setReference(l.reference_date ?? "");
     setNote(l.reference_note ?? "");
-    setMode("consume");
-    setAmount("");
-    setAmountUnit(food.unit_symbol);
-    setReason("");
-    setAllow(false);
-    key.current = crypto.randomUUID();
+    const unit=displayQuantity(l.remaining_qty,food.unit_symbol).unit;
+    setAmountUnit(unit);
+    configureMode(wantedMode??(actualExpired(l)?"discard":"adjust"),l,unit);
+    submitted.current={fingerprint:"",key:""};
   };
+  const factor=unitFactor(catalog,amountUnit,food.unit_symbol);
+  const entered=amount===""?NaN:roundBase(Number(amount)*factor);
+  const current=Number(selected?.remaining_qty??0);
+  const targetMode=mode==="adjust"||mode==="discard";
+  const delta=targetMode?roundBase(entered-current):mode==="increase"?entered:-entered;
+  const validChange=Number.isFinite(delta)&&delta!==0&&Number.isFinite(entered)&&entered>=0&&
+    (Number(amount)===0||entered>0)&&
+    (mode==="adjust"?entered<current:mode==="discard"?entered<current:mode==="consume"?entered>0&&entered<=current:entered>0)&&Boolean(reason.trim());
+
   return (
     <Modal
       title={food.food_name}
@@ -885,9 +939,14 @@ function LotDialog({
               )}
             </div>
             {canWrite && (
-              <button className="btn small secondary" onClick={() => choose(l)}>
-                Cập nhật lô
-              </button>
+              <div className="stack small-stack" style={{maxWidth:"48%"}}>
+                {(actualExpired(l)||pastReference(l)) && <button type="button" className="btn small secondary danger-text" style={{minHeight:44}} disabled={action.busy} onClick={()=>choose(l,"discard")}>
+                  <Trash2 size={15}/> Loại bỏ
+                </button>}
+                <button type="button" className="btn small secondary" disabled={action.busy} onClick={() => choose(l)}>
+                  Cập nhật lô
+                </button>
+              </div>
             )}
           </div>
         ))}
@@ -924,20 +983,24 @@ function LotDialog({
         {selected && (
           <section className="card inset">
             <h3>Thay đổi lô đã chọn</h3>
+            {actualExpired(selected) && <div className="notice error"><AlertTriangle size={18}/><span>Lô này đã hết hạn trên nhãn. Không sử dụng để nấu; chọn loại bỏ hoặc sửa thông tin hạn nếu nhập sai.</span></div>}
+            {pastReference(selected) && <div className="notice"><Info size={18}/><span>Đã qua mốc tham khảo, không đồng nghĩa đã hết hạn trên nhãn. Hãy kiểm tra tình trạng thực tế.</span></div>}
             <div className="pills">
-              {["consume", "discard", "adjust", "increase", "details"].map(
+              {["adjust", "consume", "discard", "increase", "details"].filter(m=>!actualExpired(selected)||m==="discard"||m==="details").map(
                 (m) => (
                   <button
+                    type="button"
+                    disabled={action.busy}
                     className={"chip " + (mode === m ? "on" : "")}
                     key={m}
-                    onClick={() => setMode(m)}
+                    onClick={() => configureMode(m,selected,amountUnit)}
                   >
                     {
                       (
                         {
                           consume: "Sử dụng",
                           discard: "Loại bỏ",
-                          adjust: "Giảm lượng",
+                          adjust: "Chỉnh lượng còn lại",
                           increase: "Bổ sung",
                           details: "Hạn & vị trí",
                         } as Row
@@ -967,6 +1030,7 @@ function LotDialog({
                       },
                     });
                     setSelected(null);
+                    onStockSaved("Đã cập nhật thông tin lô.");
                   }, "Đã cập nhật thông tin lô.");
                 }}
               >
@@ -1010,37 +1074,59 @@ function LotDialog({
                 className="stack"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!window.confirm("Xác nhận thay đổi số lượng của lô này?"))
-                    return;
+                  if(!validChange)return;
+                  const after=roundBase(current+delta), changed=baseQuantityText(Math.abs(delta))+" "+food.unit_symbol;
+                  const message=mode==="discard"?
+                    `Xác nhận loại bỏ ${changed} ${food.food_name}? Lô sẽ còn ${baseQuantityText(after)} ${food.unit_symbol}; lịch sử loại bỏ được ghi vào thống kê.`:
+                    mode==="increase"?`Xác nhận bổ sung ${changed} ${food.food_name} thành lô điều chỉnh mới? Lượng lô hiện tại không đổi.`:
+                    `Xác nhận thay đổi ${food.food_name}? Số lượng còn lại của lô sau giao dịch: ${baseQuantityText(after)} ${food.unit_symbol}.`;
+                  if (!window.confirm(message)) return;
+                  const body={
+                    lot_id:selected.id,
+                    delta,
+                    kind:mode==="increase"?"adjust":mode,
+                    reason:reason.trim(),
+                    is_estimated:estimate,
+                    allow_reference_past:allow,
+                    expected_remaining_qty:current,
+                    ...(mode==="discard"?{confirm_discard:true}:{}),
+                  };
+                  const fingerprint=JSON.stringify(body);
+                  if(submitted.current.fingerprint!==fingerprint)submitted.current={fingerprint,key:crypto.randomUUID()};
                   void action.run(async () => {
                     await api(path + "/stock-adjustments", {
-                      method: "POST",
-                      key: key.current,
-                      body: {
-                        lot_id: selected.id,
-                        delta: Math.round(Number(amount) * Number(catalog.units.find(u=>u.symbol===amountUnit)?.factor_to_base??1)*1e6)/1e6 * (mode === "increase" ? 1 : -1),
-                        kind: mode === "increase" ? "adjust" : mode,
-                        reason,
-                        is_estimated: estimate,
-                        allow_reference_past: allow,
-                      },
+                      method:"POST",
+                      key:submitted.current.key,
+                      body,
                     });
                     setSelected(null);
+                    onStockSaved(mode==="discard"?"Đã loại bỏ thực phẩm và ghi nhận vào thống kê.":"Đã cập nhật số lượng thực phẩm.");
                   }, "Đã lưu giao dịch kho.");
                 }}
               >
                 <div className="form-grid">
-                  <Field label="Lượng">
-                    <input required type="number" inputMode="decimal" min="0.000001" step="any"
-                      max={mode==="increase"?undefined:Number(selected.remaining_qty)/Number(catalog.units.find(u=>u.symbol===amountUnit)?.factor_to_base??1)}
-                      value={amount} onChange={e=>setAmount(e.target.value)}/>
+                  <Field label={mode==="discard"?"Lượng còn lại sau loại bỏ":mode==="adjust"?"Số lượng còn lại":mode==="consume"?"Lượng sử dụng":"Lượng bổ sung"}>
+                    <input required type="number" inputMode="decimal" min={targetMode?"0":"0.000001"} step="any"
+                      max={mode==="increase"?undefined:current/factor}
+                      disabled={action.busy} value={amount} onChange={e=>setAmount(e.target.value)}/>
                   </Field>
                   <Field label="Đơn vị">
-                    <select value={amountUnit} onChange={e=>setAmountUnit(e.target.value)}>
+                    <select disabled={action.busy} value={amountUnit} onChange={e=>{
+                      const next=e.target.value;
+                      if(amount!==""&&Number.isFinite(entered))setAmount(String(entered/unitFactor(catalog,next,food.unit_symbol)));
+                      setAmountUnit(next);
+                    }}>
                       {catalog.units.filter(u=>u.dimension===catalog.units.find(b=>b.symbol===food.unit_symbol)?.dimension).map(u=><option key={u.id} value={u.symbol}>{u.symbol}</option>)}
                     </select>
                   </Field>
                 </div>
+                {targetMode && <button type="button" className="btn secondary small" disabled={action.busy} onClick={()=>setAmount("0")}>
+                  {mode==="discard"?"Loại bỏ toàn bộ lô":"Đặt số lượng còn lại về 0"}
+                </button>}
+                {mode==="adjust"&&<small className="muted">Chỉnh theo số lượng thực tế, không tính là lãng phí. Nếu vứt thực phẩm, hãy chọn Loại bỏ.</small>}
+                {mode==="discard"&&<small className="muted">Số lượng còn lại bằng 0 nghĩa là loại bỏ toàn bộ lô. Chỉ trừ kho khi bạn xác nhận.</small>}
+                {Number.isFinite(delta)&&delta!==0&&<p className="muted">{mode==="increase"?"Tạo lô bổ sung: ":"Thay đổi: "}{delta>0?"+":""}{baseQuantityText(delta)} {food.unit_symbol}{mode!=="increase"&&` · Còn lại ${baseQuantityText(roundBase(current+delta))} ${food.unit_symbol}`}</p>}
+
                 <Field label="Lý do thay đổi">
                   <input
                     required
@@ -1059,7 +1145,7 @@ function LotDialog({
                 </label>
                 {mode === "consume" &&
                   selected.reference_date &&
-                  selected.reference_date < today() &&
+                  selected.reference_date < (selected.local_today??today()) &&
                   !selected.expiry_date && (
                     <label className="check-label">
                       <input
@@ -1071,9 +1157,11 @@ function LotDialog({
                       (không áp dụng hạn thật).
                     </label>
                   )}
-                <button className="btn primary" disabled={action.busy}>
-                  Ghi nhận thay đổi
+                <button className="btn primary" style={{minHeight:44}} disabled={action.busy||!validChange||(mode==="consume"&&pastReference(selected)&&!allow)}>
+                  {mode==="discard"?"Xác nhận loại bỏ":"Ghi nhận thay đổi"}
                 </button>
+                {action.error&&<button type="button" className="btn secondary small" disabled={action.busy} onClick={()=>{setSelected(null);action.clear();refresh();}}>Tải lại số lượng lô</button>}
+
               </form>
             )}
           </section>

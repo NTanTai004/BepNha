@@ -6,9 +6,18 @@ export async function generateReminders(db) {
     const result =
       await c.query(`INSERT INTO notifications(user_id,space_id,kind,dedupe_key,title,body,lot_id,push_state)
  SELECT m.user_id,l.space_id,CASE WHEN l.actual_expiry_on IS NOT NULL THEN 'expiry' ELSE 'reference_date' END,
- concat('lot:',l.id,':',coalesce(l.actual_expiry_on,l.reference_use_by_on),':',CASE WHEN l.actual_expiry_on IS NOT NULL THEN 'expiry' ELSE 'reference' END),
- CASE WHEN l.actual_expiry_on IS NOT NULL THEN 'Thực phẩm gần/đã hết hạn trên nhãn' ELSE 'Mốc bảo quản tham khảo đến gần' END,
- f.name || ' — hãy kiểm tra nhãn và tình trạng thực tế.',l.id,CASE WHEN coalesce(p.push_enabled,false) THEN 'pending' ELSE 'not_requested' END
+ concat('lot:',l.id,':',coalesce(l.actual_expiry_on,l.reference_use_by_on),':',
+   CASE WHEN l.actual_expiry_on<local_day(s.id) THEN 'expiry_expired'
+     WHEN l.actual_expiry_on IS NOT NULL THEN 'expiry'
+     WHEN l.reference_use_by_on<local_day(s.id) THEN 'reference_past' ELSE 'reference' END),
+ CASE WHEN l.actual_expiry_on<local_day(s.id) THEN 'Thực phẩm đã hết hạn trên nhãn'
+   WHEN l.actual_expiry_on IS NOT NULL THEN 'Thực phẩm gần hết hạn trên nhãn'
+   WHEN l.reference_use_by_on<local_day(s.id) THEN 'Đã qua mốc bảo quản tham khảo'
+   ELSE 'Mốc bảo quản tham khảo đến gần' END,
+ f.name || CASE WHEN l.actual_expiry_on<local_day(s.id) THEN ' — mở kho để kiểm tra và xác nhận loại bỏ; không tự trừ kho.'
+   WHEN l.actual_expiry_on IS NULL AND l.reference_use_by_on<local_day(s.id) THEN ' — kiểm tra tình trạng thực tế; mốc tham khảo không phải hạn trên nhãn.'
+   ELSE ' — hãy kiểm tra nhãn và tình trạng thực tế.' END,
+ l.id,CASE WHEN coalesce(p.push_enabled,false) THEN 'pending' ELSE 'not_requested' END
  FROM inventory_lots l JOIN foods f ON f.id=l.food_id JOIN spaces s ON s.id=l.space_id JOIN space_members m ON m.space_id=l.space_id AND m.status='active'
  LEFT JOIN notification_preferences p ON p.user_id=m.user_id AND p.kind=CASE WHEN l.actual_expiry_on IS NOT NULL THEN 'expiry' ELSE 'reference_date' END
  WHERE l.remaining_qty>0 AND s.archived_at IS NULL AND coalesce(l.actual_expiry_on,l.reference_use_by_on) IS NOT NULL
@@ -37,7 +46,7 @@ export async function enqueueChatNotification(db, space, room, message) {
 // interrupted attempt may be retried after the lease expires; delivery is at-least-once.
 export async function claimPushDelivery(db, notification, subscription) {
   return db.tx(async c => (await c.query(
-    "UPDATE push_deliveries d SET attempt_count=d.attempt_count+1,last_attempt_at=now() FROM push_subscriptions s WHERE s.id=d.subscription_id AND s.enabled AND d.notification_id=$1 AND d.subscription_id=$2 AND d.status IN ('pending','failed') AND d.attempt_count<3 AND (d.last_attempt_at IS NULL OR d.last_attempt_at<now()-interval '5 minutes') AND may_deliver_notification(d.notification_id,d.subscription_id) RETURNING d.attempt_count,s.endpoint,s.p256dh,s.auth_secret",
+    "UPDATE push_deliveries d SET attempt_count=d.attempt_count+1,last_attempt_at=now() FROM push_subscriptions s WHERE s.id=d.subscription_id AND s.enabled AND d.notification_id=$1 AND d.subscription_id=$2 AND d.status IN ('pending','failed') AND d.attempt_count<3 AND (d.last_attempt_at IS NULL OR d.last_attempt_at<now()-interval '5 minutes') AND may_deliver_notification(d.notification_id,d.subscription_id) AND EXISTS (SELECT 1 FROM notifications n LEFT JOIN inventory_lots l ON l.id=n.lot_id AND l.space_id=n.space_id WHERE n.id=d.notification_id AND (n.kind NOT IN ('expiry','reference_date') OR coalesce(l.remaining_qty,0)>0)) RETURNING d.attempt_count,s.endpoint,s.p256dh,s.auth_secret",
     [notification,subscription])).rows[0] ?? null);
 }
 /** Optional Web Push must not prevent the API or in-app reminder worker starting. */
@@ -67,7 +76,7 @@ export function startWorker(db, config) {
           );
           return all(
             c,
-            `SELECT d.notification_id,d.subscription_id FROM push_deliveries d JOIN push_subscriptions s ON s.id=d.subscription_id WHERE d.status IN ('pending','failed') AND d.attempt_count<3 AND (d.last_attempt_at IS NULL OR d.last_attempt_at<now()-interval '5 minutes') AND may_deliver_notification(d.notification_id,d.subscription_id) LIMIT 20`,
+            `SELECT d.notification_id,d.subscription_id FROM push_deliveries d JOIN push_subscriptions s ON s.id=d.subscription_id WHERE d.status IN ('pending','failed') AND d.attempt_count<3 AND (d.last_attempt_at IS NULL OR d.last_attempt_at<now()-interval '5 minutes') AND may_deliver_notification(d.notification_id,d.subscription_id) AND EXISTS (SELECT 1 FROM notifications n LEFT JOIN inventory_lots l ON l.id=n.lot_id AND l.space_id=n.space_id WHERE n.id=d.notification_id AND (n.kind NOT IN ('expiry','reference_date') OR coalesce(l.remaining_qty,0)>0)) LIMIT 20`,
           );
         });
         for (const j of jobs) {

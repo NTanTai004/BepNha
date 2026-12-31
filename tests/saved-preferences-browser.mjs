@@ -53,6 +53,10 @@ try{
    await dlg.getByText("Người cùng ăn (khẩu vị đã lưu)",{exact:true}).tap();
    await dlg.getByRole("checkbox",{name:"Thành viên thử",exact:true}).check();
    await btn("Gửi câu hỏi",dlg).tap();
+   const checks=dlg.locator(".assistant-check-details").last();
+   await checks.waitFor();
+   assert.equal(await checks.getAttribute("open"),null,"repeated preference details must be collapsed");
+   await checks.locator("summary").first().tap();
    await dlg.getByText("Khẩu vị đã lưu · 2 người ăn",{exact:true}).waitFor();
    assert.match(await dlg.innerText(),/Cần tránh \/ dị ứng \(đã loại\): Cà rốt, Chuối, Sữa tươi/);
    assert.match(await dlg.innerText(),/Không thích \(ưu tiên món khác\): Cá/);

@@ -196,6 +196,9 @@ try{
   assert.equal(await dialog().getByLabel('Số phần',{exact:true}).inputValue(),'3');assert.equal(await dialog().getByLabel('Thời gian tối đa (phút)',{exact:true}).inputValue(),'30');
   await shot('v12-chat-edited-restrictions');
   await dialog().getByRole('button',{name:'Gửi câu hỏi'}).click();
+  const checks=dialog().locator('.assistant-check-details').last();
+  await checks.waitFor({timeout:20000});
+  if(await checks.getAttribute('open')===null)await checks.locator('summary').first().click();
   await dialog().getByText('Điều kiện đã áp dụng',{exact:true}).waitFor({timeout:20000});
   assert.ok(await dialog().getByText('Kiêng cá và chế phẩm từ cá',{exact:true}).count()>=1);
   assert.deepEqual((await api('/me')).preferences.dietary_groups,[]);
@@ -214,7 +217,7 @@ try{
   assert.equal(await dialog().getByRole('checkbox',{name:/đồng ý|đủ 18 tuổi/i}).count(),0);
   await text.press('Enter');
   await dialog().getByText('Gemini đang suy nghĩ…',{exact:true}).waitFor();
-  await dialog().getByText('Gemini · gợi ý tham khảo',{exact:true}).waitFor({timeout:20000});
+  await dialog().getByText(/^Gemini · (?:gợi ý tham khảo|kiến thức nấu ăn)$/).waitFor({timeout:20000});
   assert.equal(await dialog().locator('.assistant-text strong').first().innerText(),'Gợi ý cho căn bếp');
   assert.ok(await dialog().locator('.assistant-text li').count()>=2);
   assert.equal(await dialog().locator('.assistant-text em').count(),0,'unsafe HTML rendered');
@@ -223,8 +226,8 @@ try{
   assert.ok(initial);
   await shot('v13-assistant-response-desktop');
   await text.fill('Hỏi tiếp về cách nấu');await text.press('Enter');
-  for(let i=0;i<30;i++){if(await dialog().getByText('Gemini · gợi ý tham khảo',{exact:true}).count()===2)break;await sleep(250);}
-  assert.equal(await dialog().getByText('Gemini · gợi ý tham khảo',{exact:true}).count(),2,'second turn did not call automatically');
+  for(let i=0;i<30;i++){if(await dialog().getByText(/^Gemini · (?:gợi ý tham khảo|kiến thức nấu ăn)$/).count()===2)break;await sleep(250);}
+  assert.equal(await dialog().getByText(/^Gemini · (?:gợi ý tham khảo|kiến thức nấu ăn)$/).count(),2,'second turn did not call automatically');
   await dialog().getByRole('button',{name:'Chuyển sang thuật toán kho'}).click();
   await text.fill('Tắt AI thử');await text.press('Enter');
   await dialog().getByText('Thuật toán kho · không phải Gemini',{exact:true}).waitFor();
@@ -247,7 +250,7 @@ try{
   assert.ok(await geometry());
   const box=await text.boundingBox();assert.ok(box&&box.y+box.height<=844);
   await dialog().getByRole('button',{name:'Gửi câu hỏi'}).click();
-  await dialog().getByText('Gemini · gợi ý tham khảo',{exact:true}).waitFor({timeout:20000});
+  await dialog().getByText(/^Gemini · (?:gợi ý tham khảo|kiến thức nấu ăn)$/).waitFor({timeout:20000});
   const after=await text.boundingBox();assert.ok(after&&after.y+after.height<=844);
   await page.waitForFunction(()=>{const box=document.querySelector('.assistant-thread').getBoundingClientRect();const answer=document.querySelector('.assistant-message:not(.own) .assistant-text')?.getBoundingClientRect();return answer&&answer.top>=box.top-2&&answer.top<box.bottom;});
   assert.ok(await geometry());await shot('v13-assistant-response-mobile');

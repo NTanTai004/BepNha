@@ -89,9 +89,10 @@ test("Actual Bếp Nhà HTTP route finds online recipes for empty stock, reflect
  assert.equal(r.structured_result.snapshot_date,null);
  assert.equal(r.structured_result.recipe_draft,undefined);
  assert.deepEqual(r.structured_result.ranked,[]);
- assert.equal(r.structured_result.web_translated,true);
+ assert.equal(r.structured_result.web_translated,false);
+ assert(r.structured_result.web_recipes.every(c=>!c.title_vi&&typeof c.instructions==="string"));
  assert.deepEqual(r.structured_result.web_recipes.map(c=>c.title),["Carrot rice","Tomato rice","Chicken rice"]);
- assert.match(r.content,/không phụ thuộc/);assert.equal(modelCalls,1);
+ assert.match(r.content,/không phụ thuộc/);assert.equal(modelCalls,0);
  assert(calls.every(u=>!u.includes(user.id)&&!u.includes("Sữa")&&!u.includes("Chuối")));
  const guide=await ask("giới thiệu cho tôi bạn có thể giúp gì trong app này");
  assert.equal(guide.structured_result.provider,"guide");
@@ -101,6 +102,6 @@ test("Actual Bếp Nhà HTTP route finds online recipes for empty stock, reflect
  const down=await ask("Tìm vài món trên mạng",{recipe_source:"web"});
  assert.equal(down.structured_result.provider_status,"web_unavailable");
  assert.deepEqual(down.structured_result.web_recipes,[]);assert.match(down.content,/không bịa/);
- assert.equal(modelCalls,1);
+ assert.equal(modelCalls,0);
  assert.deepEqual(down.structured_result.ranked,[]);
 });

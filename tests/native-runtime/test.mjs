@@ -42,7 +42,7 @@ try{
  const authUrl='http://127.0.0.1:'+authServer.address().port;
  const mk=async()=>start(createApp({db,config:{supabaseUrl:authUrl,anonKey:'sb_publishable_local_fixture',development:true,vapidPublicKey:'fixture-not-used-for-delivery'},notify:()=>{}}));
  appServer=await mk();let base='http://127.0.0.1:'+appServer.address().port;
- const req=async(path,{user=users[0],method='GET',body,key,status=200}={})=>{const resp=await fetch(base+'/api/v1'+path,{method,headers:{Authorization:'Bearer '+user.token,...body?{'Content-Type':'application/json'}:{},...key?{'Idempotency-Key':key}:{}},...(body?{body:JSON.stringify(body)}:{})});const data=await resp.json();assert.equal(resp.status,status,JSON.stringify(data));return data;};
+ const req=async(path,{user=users[0],method='GET',body,key,status=200}={})=>{const resp=await fetch(base+'/api/v1'+path,{method,headers:{Authorization:'Bearer '+user.token,...body?{'Content-Type':'application/json'}:{},...key?{'Idempotency-Key':key}:{}},...(body?{body:JSON.stringify(body)}:{})});const data=await resp.json();assert.ok((Array.isArray(status)?status:[status]).includes(resp.status),JSON.stringify(data));return data;};
  await req('/me',{user:{token:'bad'},status:401});await req('/me');console.log('PASS NATIVE-DRV-02 real HTTP auth gate calls synthetic Auth verification endpoint, invalid rejected');
  const spaces=await req('/spaces');const space=spaces.find(x=>x.kind==='personal');assert.ok(space);const path='/spaces/'+space.id;await req('/me',{user:users[1]});await req(path+'/catalog',{user:users[1],status:403});console.log('PASS NATIVE-DRV-03 FK-linked profile and personal space; outsider denied');
  const cat=await req(path+'/catalog'),food=cat.foods.find(x=>x.name==='Gạo trắng'),unit=cat.units.find(x=>x.symbol==='g'),loc=cat.locations.find(x=>x.storage_type==='pantry'),day=(await db.tx(async c=>(await c.query('select to_char(bep_nha.local_day($1),\'YYYY-MM-DD\') d',[space.id])).rows[0].d));
@@ -62,6 +62,26 @@ try{
  await workerDb.tx(c=>c.query("INSERT INTO push_deliveries(notification_id,subscription_id,user_id) VALUES($1,$2,$3)",[n,sub.id,owner.id]));
  const claims=await Promise.all([claimPushDelivery(workerDb,n,sub.id),claimPushDelivery(workerDb,n,sub.id)]);
  assert.equal(claims.filter(Boolean).length,1);assert.equal(claims.find(Boolean).attempt_count,1);console.log('PASS NATIVE-DRV-08 two concurrent real pg.Pool worker claims acquire just one attempt; no push sent');
+ // Two HTTP requests use separate pool connections; both saw the same
+ // count. Only one may commit because stock-adjustments checks the expected
+ // balance after the existing SQL space lock, before applying the delta.
+ const lot=persisted.lots[0];
+ const changes=[2,3].map(q=>({lot_id:lot.id,delta:-q,kind:'discard',reason:'Native stale-count '+q,expected_remaining_qty:42,confirm_discard:true}));
+ const races=await Promise.all(changes.map(body=>req(path+'/stock-adjustments',{method:'POST',key:randomUUID(),body,status:[200,409]})));
+ assert.equal(races.filter(r=>r.operation_id).length,1);
+ assert.equal(races.filter(r=>r.error?.code==='STALE_LOT_QUANTITY').length,1);
+ const remaining=Number((await req(path+'/inventory')).lots[0].remaining_qty);
+ assert.ok([39,40].includes(remaining));
+ const afterDiscard=await req(path+'/stats?from='+day+'&to='+day);
+ assert.equal(afterDiscard.discarded.length,1);
+ assert.equal(Number(afterDiscard.discarded[0].quantity),42-remaining);
+ assert.equal(afterDiscard.discarded[0].cost_amount,null);
+ const zero={lot_id:lot.id,delta:-remaining,kind:'discard',reason:'Native full-lot removal',expected_remaining_qty:remaining,confirm_discard:true};
+ const zeroKey=randomUUID(),zeroReceipt=await req(path+'/stock-adjustments',{method:'POST',key:zeroKey,body:zero});
+ assert.deepEqual(await req(path+'/stock-adjustments',{method:'POST',key:zeroKey,body:zero}),zeroReceipt);
+ assert.equal((await req(path+'/inventory')).lots.length,0);
+ assert.equal((await req(path+'/stats?from='+day+'&to='+day)).discarded.length,2);
+ console.log('PASS NATIVE-DRV-10 two native HTTP stock requests serialize; stale count rejected, full discard idempotent, stats retained');
  // Two actual connections contend on the same owner's lock. First commit wins.
  const outsider=await req('/me',{user:users[1]});
  const old=(await req('/spaces',{user:users[1]}))[0].id;
@@ -88,5 +108,5 @@ try{
  assert.deepEqual((await req('/spaces',{user:users[1]})).map(x=>x.id),[created.id]);
  assert.equal((await req('/spaces/'+created.id+'/inventory',{user:users[1]})).lots.length,0);
  console.log('PASS NATIVE-DRV-09 concurrent create_space callers serialize even with legacy duplicates and no all-active unique index');
- console.log('NATIVE TLS RUNTIME 9/9 PASS (disposable only, synthetic Auth endpoint, not Supabase Auth or cloud connection).');
+ console.log('NATIVE TLS RUNTIME 10/10 PASS (disposable only, synthetic Auth endpoint, not Supabase Auth or cloud connection).');
 }catch(e){console.log('FAIL',String(e.message).slice(0,500));process.exitCode=1;}finally{if(appServer)await new Promise(r=>appServer.close(r));if(authServer)await new Promise(r=>authServer.close(r));if(db)await db.close();if(workerDb)await workerDb.close();if(admin)await admin.end();if(started)await cluster.stop();await rm(temp,{recursive:true,force:true});}

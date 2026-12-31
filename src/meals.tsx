@@ -414,16 +414,16 @@ export function RecipeForm(
 ) {
   const path = `/spaces/${p.space.id}`;
   const cat = useResource<Catalog>(()=>p.api(path+"/catalog"), [path,p.api]);
-  const initial=p.initialRecipe,draft=p.initialDraft;
+  const initial=p.initialRecipe,draft=p.initialDraft,importedDraft=draft?.source==="web";
   const [name,setName]=useState(initial?.recipe.name??draft?.name??""),
-    [servings,setServings]=useState(String(initial?.recipe.base_servings??draft?.base_servings??p.initialServings??2)),
-    [minutes,setMinutes]=useState(String(initial?.recipe.cook_minutes??draft?.cook_minutes??20)),
+    [servings,setServings]=useState(String(importedDraft?(draft?.base_servings??""):(initial?.recipe.base_servings??draft?.base_servings??p.initialServings??2))),
+    [minutes,setMinutes]=useState(String(importedDraft?(draft?.cook_minutes??""):(initial?.recipe.cook_minutes??draft?.cook_minutes??20))),
     [visibility,setVisibility]=useState(initial?.recipe.visibility??"space"),
-    [source,setSource]=useState(initial?.recipe.source==="ai"||draft?"ai":"user"),
-    [sourceUrl,setSourceUrl]=useState(initial?.recipe.source_url??""),
+    [source,setSource]=useState(!importedDraft&&(initial?.recipe.source==="ai"||draft)?"ai":"user"),
+    [sourceUrl,setSourceUrl]=useState(initial?.recipe.source_url??(importedDraft?draft?.source_url:"")??""),
     [ings,setIngs]=useState<RecipeLine[]>(initial?initial.ingredients.map((i:Row)=>({
       ...emptyIngredient(),food_id:i.food_id,quantity_input:String(i.quantity_base),optional:!!i.optional
-    })):draft?.ingredients?.length?draft.ingredients.map((i:Row)=>({...emptyIngredient(),food_id:i.food_id,quantity_input:String(i.quantity_base),optional:!!i.optional})):[emptyIngredient()]),
+    })):draft?.ingredients?.length?draft.ingredients.map((i:Row)=>({...emptyIngredient(),food_id:i.food_id??"",quantity_input:String(importedDraft?(i.quantity_input??""):(i.quantity_base??"")),input_unit_id:importedDraft?(i.input_unit_id??""):"",optional:!!i.optional,raw:i.raw,warning:i.warning,suggestedName:i.food_name})):[emptyIngredient()]),
     [steps,setSteps]=useState<string>(initial?initial.steps.map((i:Row)=>i.instruction).join("\n"):(draft?.steps??[]).join("\n")),
     [url,setUrl]=useState(""),
     [prompt,setPrompt]=useState(""),
@@ -459,7 +459,7 @@ export function RecipeForm(
     setDraftConsent(false);
   };
   const canApply=!(p.space.kind==="household"&&visibility==="private");
-  return <Modal title={initial?"Chỉnh sửa công thức":draft?"Kiểm tra bản nháp công thức AI":"Tạo công thức của bạn"} onClose={p.onClose} wide>
+  return <Modal title={initial?"Chỉnh sửa công thức":draft?(importedDraft?"Kiểm tra bản nháp từ nguồn":"Kiểm tra bản nháp công thức AI"):"Tạo công thức của bạn"} onClose={p.onClose} wide>
     {!c?(cat.error?<ErrorBox error={cat.error}/>:<Loading/>):
     <form className="stack" onSubmit={e=>{
       e.preventDefault();
