@@ -1,6 +1,7 @@
 import { all } from "./db.mjs";
 import { HttpError } from "./validation.mjs";
 import { effectiveRules, uniqueGroups, recipeRule } from "../shared/dietary.mjs";
+import { clearPlantRecipe } from "../shared/plant-based.mjs";
 export const goals = ["use_soon", "no_purchase", "quick", "budget", "taste"];
 const weights = {
   use_soon: [0.45, 0.35, 0.1, 0.1],
@@ -33,7 +34,7 @@ export function scoreRecipes(
   servings,
   maxMinutes,
   today,
-  { dietaryGroups = [], steps = [], temporaryFoods=[] } = {},
+  { dietaryGroups = [], steps = [], temporaryFoods=[], plantBasedOnly=false } = {},
 ) {
   const byFood = new Map();
   for (const l of lots) {
@@ -59,7 +60,9 @@ export function scoreRecipes(
       (maxMinutes && (!r.cook_minutes || r.cook_minutes > maxMinutes))
     )
       continue;
-    const decision=recipeRule(r,raw,steps.filter(x=>x.recipe_id===r.id),rules);
+    const recipeSteps=steps.filter(x=>x.recipe_id===r.id);
+    if(plantBasedOnly&&!clearPlantRecipe(r,raw,recipeSteps)){excludedCount.value++;continue;}
+    const decision=recipeRule(r,raw,recipeSteps,rules);
     if(decision.status==="excluded"){excludedCount.value++;continue;}
     if(decision.status==="review"){needsReview.push({id:r.id,name:r.name,reasons:decision.reasons});continue;}
     const ing = raw.map((i) => {
@@ -166,6 +169,7 @@ export function scoreRecipes(
   return {
     goal,
     servings,
+    ...(plantBasedOnly?{plantBasedOnly:true}:{}),
     dietaryGroups: rules.groups,
     temporaryFoodNames:temporaryFoods.map(f=>f.name),
     excludedCount:excludedCount.value,
@@ -223,7 +227,7 @@ export async function loadSuggestionInputs(
 
 export async function suggestions(
   c,space,actor,
-  {goal="use_soon",servings=2,maxMinutes,memberIds=[],dietaryGroups=[],temporaryFoodIds=[]}={}
+  {goal="use_soon",servings=2,maxMinutes,memberIds=[],dietaryGroups=[],temporaryFoodIds=[],plantBasedOnly=false}={}
 ) {
   const {recipes,ingredients,steps,lots,prefs,groups,activeUsers,temporaryFoods,today}=await loadSuggestionInputs(
     c,space,actor,{memberIds,dietaryGroups,temporaryFoodIds});
@@ -236,7 +240,7 @@ export async function suggestions(
     servings,
     maxMinutes,
     today,
-    {dietaryGroups:groups,steps,temporaryFoods},
+    {dietaryGroups:groups,steps,temporaryFoods,plantBasedOnly},
   ),dinerIds:activeUsers.filter(id=>id!==actor)};
 }
 

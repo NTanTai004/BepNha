@@ -1,5 +1,6 @@
 export type Row = Record<string, any>;
 export type Config = {
+  authLocalRelay?: boolean;
   supabaseUrl: string | null;
   anonKey: string | null;
   demo: boolean;

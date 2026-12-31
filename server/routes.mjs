@@ -1,4 +1,6 @@
 import { generateRecipeDraft, generateLocalRecipeDraft, wantsRecipeDraft } from "./recipe-ai.mjs";
+import { wantsPlantBased, clearPlantIngredient, containsAnimalFood, clearPlantRecipe } from "../shared/plant-based.mjs";
+import { wantsAppGuide, appGuideAnswer } from "./chat-intent.mjs";
 import { readRecipeUrl, publicRecipeUrl, resolveImportedRecipe } from "./recipe-import.mjs";
 import { Router } from "express";
 import { z } from "zod";
@@ -243,7 +245,8 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       const selected=foods.filter(f=>ids.includes(f.id));
       if(selected.length!==new Set(ids).size)throw new HttpError(422,"Thực phẩm cần tránh không thuộc danh mục của kho.","DIETARY_FOOD_SCOPE");
       for(const f of selected){rules.excluded.add(f.id);rules.excludedNames.push(f.name);}
-      return {foods:foods.filter(f=>foodRule(f,rules).status==="clear").slice(0,100),rules};
+      const plantBasedOnly=wantsPlantBased(prompt);
+      return {foods:foods.filter(f=>foodRule(f,rules).status==="clear"&&(!plantBasedOnly||clearPlantIngredient(f.name))).slice(0,100),rules,plantBasedOnly};
   }
   const modelSensitiveValues=r=>[r.actor.display_name,r.auth?.email,r.get("Authorization")?.replace(/^Bearer /i,"")];
   async function withLocalModel(provider,operation){
@@ -253,7 +256,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
     try{return await operation();}finally{localAiBusy=false;}
   }
   async function proposeRecipe(r,b,provider,context,prompt){
-    const {foods,rules}=context;
+    const {foods,rules,plantBasedOnly}=context;
     if(!foods.length)throw Object.assign(Error("No matching food"),{providerStatus:"draft_no_foods"});
     const input={prompt,goal:b.goal,servings:b.servings,maxMinutes:b.maxMinutes,foods,allowProvider:true,sensitiveValues:modelSensitiveValues(r)};
     let draft;
@@ -265,7 +268,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       if(e.providerStatus)throw e;
       throw Object.assign(Error("Invalid recipe draft"),{providerStatus:"draft_invalid"});
     }
-    if(recipeRule(draft,draft.ingredients,draft.steps,rules).status!=="clear")
+    if((plantBasedOnly&&!clearPlantRecipe(draft,draft.ingredients,draft.steps))||recipeRule(draft,draft.ingredients,draft.steps,rules).status!=="clear")
       throw Object.assign(Error("Dietary review"),{providerStatus:"draft_dietary_review"});
     return draft;
   }
@@ -983,13 +986,22 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       ]);
     }),
   );
+  router.delete("/spaces/:space/ai-conversations/:id", async (r, res) => {
+    const s = scope(r), conversation = id(r);
+    const b = schema(r, z.object({ confirm_delete: z.literal(true) }));
+    // The database locks the conversation, checks active membership and
+    // authenticates its owner even for an idempotent repeated archive.
+    await db.tx(c => one(c,"SELECT archive_ai_conversation($1,$2,$3,$4) AS id",
+      [s,actor(r),conversation,b.confirm_delete]));
+    res.json({ok:true});
+  });
   router.get(
     "/spaces/:space/ai-conversations/:id/messages",
     scoped(false, async (c, r, s) => {
       must(
         await one(
           c,
-          "SELECT id FROM ai_conversations WHERE space_id=$1 AND id=$2 AND user_id=$3",
+          "SELECT id FROM ai_conversations WHERE space_id=$1 AND id=$2 AND user_id=$3 AND archived_at IS NULL",
           [s, id(r), actor(r)],
         ),
       );
@@ -1016,7 +1028,9 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       b.dietaryGroups=turnGroups;
       const key = requestKey(r);
       const selectedProvider=chatProvider(config);
-      const recipeRequested=wantsRecipeDraft(b.content);
+      const guideRequested=wantsAppGuide(b.content);
+      const recipeRequested=!guideRequested&&wantsRecipeDraft(b.content);
+      const plantBasedOnly=!guideRequested&&wantsPlantBased(b.content);
       const settingsDigest = digest(JSON.stringify({
         ...(selectedProvider==="ollama"?{chatProvider:"ollama"}:{}),
         goal: b.goal,
@@ -1047,7 +1061,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         )) throw new HttpError(409,"Khóa câu hỏi đã dùng cho nội dung hoặc thiết lập khác.");
         return existing;
       };
-      const providerReady=b.allow_provider && (selectedProvider==="ollama" || (selectedProvider==="gemini" && b.synthetic_data));
+      const providerReady=!guideRequested&&b.allow_provider && (selectedProvider==="ollama" || (selectedProvider==="gemini" && b.synthetic_data));
       const prepared=await db.tx(async c=>{
         await member(c,r,s,false);
         must(await one(c,"SELECT id FROM ai_conversations WHERE id=$1 AND space_id=$2 AND user_id=$3 AND archived_at IS NULL",
@@ -1057,8 +1071,15 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         const rows=await all(c,"SELECT * FROM read_ai_messages($1,$2,200)",[conversation,actor(r)]);
         const existing=checkReply(existingReply(rows));
         if(existing)return {existing};
+        // App capability help is accurate product information, not a meal
+        // recommendation. Don't read the pantry or run the food guard for it.
+        if(guideRequested)return {
+          data:{goal:b.goal,servings:b.servings,dietaryGroups:[],temporaryFoodNames:[],dinerIds:[],needsReview:[],excludedCount:0,ranked:[],nearMatches:[]},
+          facts:{snapshot_date:null,expiry_window_days:null,expiry_focus:false,expiry_summary:{},expiring_lots:[]},
+          userMessageId:userMessage.id,draftAllowed:false,recipeContext:null,history:[],
+        };
         const temporaryFoodIds=b.temporaryFoodIds??parseExactFoodRestrictions(b.content,await all(c,"SELECT id,name FROM foods WHERE active AND (space_id IS NULL OR space_id=$1)",[s]));
-        const data=await suggestions(c,s,actor(r),{...b,temporaryFoodIds});
+        const data=await suggestions(c,s,actor(r),{...b,temporaryFoodIds,plantBasedOnly});
 
         const facts=await loadAssistantFacts(c,s,actor(r),b,b.content,{includeProviderContext:providerReady&&!recipeRequested});
         const role=recipeRequested?await one(c,"SELECT role FROM space_members WHERE space_id=$1 AND user_id=$2 AND status='active'",[s,actor(r)]):null;
@@ -1083,13 +1104,14 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       const complete=async()=>{
         const {data,facts,history,userMessageId,draftAllowed,recipeContext}=prepared;
         let recipeDraft=null;
-        let answer=deterministicAnswer(data,facts);
-        let provider="algorithm";
+        let answer=guideRequested?appGuideAnswer:deterministicAnswer(data,facts);
+        let provider=guideRequested?"guide":"algorithm";
         const runtimeStatus=config.ollamaLocalEnabled&&!selectedProvider?ollamaRuntimeStatus(config):geminiRuntimeStatus(config);
         let providerStatus=!selectedProvider?runtimeStatus:
           !b.allow_provider?"not_consented":
           selectedProvider==="gemini"&&!b.synthetic_data?"synthetic_required":"provider_unavailable";
-        if(recipeRequested&&!draftAllowed)providerStatus="draft_viewer";
+        if(guideRequested)providerStatus="app_guide";
+        else if(recipeRequested&&!draftAllowed)providerStatus="draft_viewer";
         else if(providerReady){
           try {
             checkProviderRate(actor(r));
@@ -1109,7 +1131,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
             // text containing a blocked food/group, while verified cards remain authoritative.
             const groups=classifyFood(answer).groups;
             const answerWords=" "+normalized(answer)+" ";
-            if(groups.some(g=>data.dietaryGroups.includes(g)) ||
+            if((plantBasedOnly&&containsAnimalFood(answer)) || groups.some(g=>data.dietaryGroups.includes(g)) ||
               facts.excluded.some(x=>normalized(x)&&answerWords.includes(" "+normalized(x)+" "))) {
               answer=deterministicAnswer(data,facts);providerStatus="dietary_guard";
             } else { provider=selectedProvider;providerStatus="success"; }
@@ -1129,9 +1151,11 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
           ...(selectedProvider?{requested_provider:selectedProvider}:{}),
           provider_status:providerStatus,
           ...(recipeRequested?{recipe_requested:true}:{}),
+          ...(guideRequested?{intent:"app_guide"}:{}),
+          ...(plantBasedOnly?{plant_based_only:true}:{}),
           ...(recipeDraft?{recipe_draft:recipeDraft}:{}),
           provider_context_version:1,
-          ...(provider!=="algorithm"&&!recipeRequested?{provider_history_user_id:userMessageId}:{}),
+          ...(["ollama","gemini"].includes(provider)&&!recipeRequested?{provider_history_user_id:userMessageId}:{}),
           snapshot_date:facts.snapshot_date,
           expiry_window_days:facts.expiry_window_days,
           expiry_focus:facts.expiry_focus,
@@ -1680,9 +1704,12 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         ? z.string().datetime({ offset: true }).parse(r.query.before_time)
         : null;
       const cursorId = r.query.before_id ? uuid.parse(r.query.before_id) : null;
+      const recalledSince = r.query.recalled_since
+        ? z.string().datetime({ offset: true }).parse(r.query.recalled_since)
+        : null;
       const messages = await all(
         c,
-        "SELECT * FROM read_chat_messages($1,$2,$3,$4,$5)",
+        "SELECT * FROM read_chat_messages_v15($1,$2,$3,$4,$5)",
         [
           room,
           actor(r),
@@ -1695,27 +1722,13 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         room,
         actor(r),
       ]);
-      for (const m of messages) {
-        m.reactions = await all(
-          c,
-          "SELECT * FROM read_chat_reactions($1,$2,$3)",
-          [room, actor(r), m.id],
-        );
-        m.attachments = (
-          await all(c, "SELECT * FROM read_chat_attachments($1,$2,$3)", [
-            room,
-            actor(r),
-            m.id,
-          ])
-        ).map(({ id, mime_type, bytes }) => ({ id, mime_type, bytes }));
-        m.shares = await all(c, "SELECT * FROM read_chat_share($1,$2,$3)", [
-          room,
-          actor(r),
-          m.id,
-        ]);
-      }
+      const recalled = recalledSince ? await all(c,
+        "SELECT * FROM read_chat_recalled_v15($1,$2,$3)",
+        [room, actor(r), recalledSince],
+      ) : [];
       return {
         messages,
+        recalled,
         pins,
         joined_at: (
           await one(
@@ -1786,6 +1799,20 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
     });
     notify(s, { room_id: result.room_id, message_id: result.id });
     res.json(result);
+  });
+  router.delete("/spaces/:space/chat/messages/:id", async (r, res) => {
+    const s = scope(r);
+    const b = schema(r, z.object({ confirm_recall: z.literal(true) }));
+    const recalled = await db.tx(async (c) => {
+      await member(c, r, s, true);
+      return one(c, "SELECT recall_chat_message($1,$2,$3,$4) AS recalled_at", [
+        await getRoom(c, s), actor(r), id(r), b.confirm_recall,
+      ]);
+    });
+    // Refresh subscribed household peers; deliberately do not create a new
+    // message notification or push delivery for a recall.
+    notify(s);
+    res.json({ ok: true, ...recalled });
   });
   router.get(
     "/spaces/:space/chat/messages/:id/share",
@@ -1861,6 +1888,14 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         );
       });
       const bytes = await storage.read(a.object_key);
+      // Recheck after storage I/O; a concurrent recall or membership loss must
+      // not leak an attachment fetched with stale authorization.
+      await db.tx(async (c) => {
+        await member(c, r, s, false);
+        must((await one(c, "SELECT can_read_chat_message($1,$2,$3) AS allowed", [
+          await getRoom(c, s), actor(r), id(r),
+        ]))?.allowed, 403, "Tin nhắn không còn khả dụng.");
+      });
       res.set("Content-Type", a.mime_type);
       res.set("Cache-Control", "private, no-store");
       res.send(bytes);
@@ -2044,10 +2079,11 @@ function deterministicAnswer(data, facts) {
     }`;
   return [
     `Dựa trên kho hiện tại, với ${data.servings} phần ăn:`,
+    ...(data.plantBasedOnly?["Điều kiện lượt này: món chay từ thực vật; kiểm tra nhãn và gia vị trước khi dùng."]:[]),
     ...(data.dietaryGroups?.length?["Điều kiện đã áp dụng: "+data.dietaryGroups.map(g=>GROUP_LABELS[g]).join("; ")]:[]),
     ...(data.temporaryFoodNames?.length?["Nguyên liệu tránh thêm lượt này: "+data.temporaryFoodNames.join(", ")]:[]),
     ...(data.needsReview?.length?[`Đã tách ${data.needsReview.length} món cần kiểm tra thành phần; chưa đưa vào gợi ý.`]:[]),
-    ...(facts?.expiry_focus ? [
+    ...(facts?.expiry_focus && !data.plantBasedOnly ? [
       `Kiểm tra hạn trong ${facts.expiry_window_days} ngày, tính từ ${facts.snapshot_date}:`,
       ...(facts.expiring_lots.length ? facts.expiring_lots.slice(0,10).map(l => {
         const label={actual_due_soon:"hạn trên nhãn",reference_soon:"mốc tham khảo",actual_expired:"ĐÃ quá hạn trên nhãn — không đề xuất nấu",reference_past:"đã qua mốc tham khảo — cần kiểm tra"}[l.status];
@@ -2057,7 +2093,7 @@ function deterministicAnswer(data, facts) {
       `${facts.expiry_summary.unknown_date??0} nhóm lô chưa rõ ngày; không thể kết luận hết hạn hay còn an toàn.`,
       "Món đã được thuật toán kiểm tra:",
     ]:[]),
-    ...(facts?.meal_focus ? [
+    ...(facts?.meal_focus && !data.plantBasedOnly ? [
       "Nhu cầu thực đơn đang hoạt động trong 7 ngày tới (tính theo FEFO):",
       ...(facts.upcomingMeals.length ? facts.shortages.filter(x=>Number(x.shortage_qty)>0).length
         ? facts.shortages.filter(x=>Number(x.shortage_qty)>0).slice(0,15).map(x=>`• ${x.food_name}: thiếu ${x.shortage_qty} ${x.unit_symbol}`)

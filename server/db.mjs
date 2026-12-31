@@ -99,6 +99,8 @@ export async function localDb({ authUsers = [] } = {}) {
     "10_v11_schema_ready.sql",
     "11_v12_dietary_groups.sql",
     "12_v15_spaces.sql",
+    "13_v15_ai_archive.sql",
+    "14_v15_chat_recall.sql",
   ])
     await db.exec(await readFile(resolve("database", name), "utf8"));
   for (const u of authUsers) {

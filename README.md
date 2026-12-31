@@ -2,11 +2,11 @@
 
 **Xây dựng ứng dụng website quản lý thực phẩm và hỗ trợ đề xuất thực đơn thông minh**
 
-**Phiên bản 1.5.0** · Tiếng Việt · Web responsive/PWA · React + Node.js + PostgreSQL
+**Phiên bản 1.6.0** · Tiếng Việt · Web responsive/PWA · React + Node.js + PostgreSQL
 
 Bếp Nhà là đồ án phát triển ứng dụng cho cá nhân và hộ gia đình nhằm quản lý thực phẩm đang có, giảm lãng phí do quên hạn sử dụng, lựa chọn món phù hợp với nguyên liệu và khẩu vị, tổ chức thực đơn và mua sắm. Các thành viên có thể cùng dùng một kho và nhắn tin trong nhóm, trong khi khẩu vị và hội thoại AI của mỗi tài khoản vẫn riêng biệt.
 
-[Truy cập mã nguồn](https://github.com/NTanTai004/BepNha) · [Mã nguồn v1.5 đã kiểm thử](https://github.com/NTanTai004/BepNha/tree/81472f986ae65a7d5faca2e0b97e7ad6d812f1f8) · [Báo cáo kiểm thử](docs/V15_TEST_REPORT.md) · [Kết quả CI](https://github.com/NTanTai004/BepNha/actions/runs/52484156354)
+[Truy cập mã nguồn](https://github.com/NTanTai004/BepNha) · [Mã nguồn v1.5 đã kiểm thử](https://github.com/NTanTai004/BepNha/tree/81472f986ae65a7d5faca2e0b97e7ad6d812f1f8) · [Bản cập nhật v1.6 và kiểm thử](docs/V16_CHAT_UPDATE.md) · [GitHub Actions](https://github.com/NTanTai004/BepNha/actions)
 
 ## 1. Chức năng chính
 
@@ -17,8 +17,8 @@ Bếp Nhà là đồ án phát triển ứng dụng cho cá nhân và hộ gia �
 | Gợi ý món và công thức | Xếp hạng công thức đã lưu theo nguyên liệu, số phần, hạn dùng, mục tiêu và khẩu vị; loại món có thành phần cần kiêng, đưa thành phần chưa rõ vào danh sách cần kiểm tra. Tạo/sửa thủ công hoặc nhập nháp qua URL HTTPS có Recipe JSON-LD công khai. |
 | Thực đơn và mua sắm | Lập lịch theo tối nay, ngày mai, ngày/bữa cụ thể, cả tuần hoặc 1–7 ngày tùy chọn. Xem dự kiến đủ/thiếu nguyên liệu, sửa và lưu nháp, kích hoạt thực đơn, chuyển phần thiếu thành checklist mua sắm. |
 | Xác nhận nấu | Điều chỉnh lượng thực tế trước khi xác nhận. Trừ kho theo FEFO (ưu tiên lô hết hạn sớm nhất đủ điều kiện); lưu lịch sử nhập/xuất và chống ghi trùng. |
-| Trợ lý Bếp Nhà | Ollama chạy tại chỗ sinh câu trả lời tiếng Việt, có thể tạo bản nháp công thức theo yêu cầu rõ ràng. Kiểm tra, sửa và xác nhận lưu trước khi công thức được sử dụng trong gợi ý. |
-| Gia đình và cá nhân hóa | Nhắn tin qua Socket.IO, tin nhắn chỉ hiển thị từ đợt tham gia hiện tại. Dashboard tùy biến widget, thống kê tồn kho, cảnh báo và thiết lập cá nhân. |
+| Trợ lý Bếp Nhà | Ollama chạy tại chỗ sinh câu trả lời tiếng Việt, có thể tạo bản nháp công thức theo yêu cầu rõ ràng. Phân biệt câu hỏi nhiều ý tưởng với một bản nháp; lọc món chay theo lượt và hướng dẫn ứng dụng đúng câu hỏi. Chủ hội thoại có thể xác nhận xóa khỏi lịch sử riêng; kiểm tra, sửa và xác nhận lưu trước khi công thức được sử dụng trong gợi ý. |
+| Gia đình và cá nhân hóa | Nhắn tin qua Socket.IO, tin nhắn chỉ hiển thị từ đợt tham gia hiện tại; người gửi có thể xác nhận thu hồi tin của chính họ (không thu hồi tin của người khác). Dashboard tùy biến widget, thống kê tồn kho, cảnh báo và thiết lập cá nhân. |
 | Trải nghiệm đa thiết bị | Một giao diện responsive cho desktop, điện thoại và tablet; PWA cache tài nguyên tĩnh, không cache dữ liệu riêng/tokens. |
 
 Chủ kho có thể xác nhận xóa logic không gian đang hoạt động; các thành viên mất quyền truy cập và mã mời bị thu hồi. Dữ liệu lịch sử được giữ trong CSDL, không có nút khôi phục trong giao diện. Không tự xóa hoặc gộp các kho cũ.
@@ -61,7 +61,7 @@ docs/        Hướng dẫn kỹ thuật và báo cáo kiểm thử
 - Chỉ cần Ollama nếu muốn AI sinh văn bản. Demo cơ bản và thuật toán gợi ý vẫn chạy khi chưa có AI.
 - Chỉ cần tài khoản Supabase và CSDL nếu muốn chạy với dữ liệu thật.
 
-Tải source đầy đủ từ [ZIP v1.5.0](https://github.com/NTanTai004/BepNha/archive/81472f986ae65a7d5faca2e0b97e7ad6d812f1f8.zip), hoặc:
+Tải source đầy đủ từ [ZIP nhánh main](https://github.com/NTanTai004/BepNha/archive/refs/heads/main.zip), hoặc:
 
 ```powershell
 git clone https://github.com/NTanTai004/BepNha.git
@@ -117,21 +117,24 @@ Mở [Supabase Dashboard](https://supabase.com/dashboard/projects), chọn dự 
 
 | Trạng thái CSDL | File SQL cần áp dụng theo thứ tự |
 |---|---|
-| Dự án mới, chưa có schema Bếp Nhà | `01_schema.sql`, `02_functions.sql`, `03_supabase.sql`, `04_catalog_seed.sql`, `06_verified_storage_reference.sql`, `07_v11_recipes.sql`, `08_v11_food_images.sql`, `09_v11_household.sql`, `10_v11_schema_ready.sql`, `11_v12_dietary_groups.sql`, `12_v15_spaces.sql` |
-| Đã ở v1.0/v1.0.1 | Các migration 07–12. Có thể dùng `upgrade_v11_guarded.sql` thay 07–10, sau đó chạy 11 và 12. |
-| Đã ở v1.1 | Migration 11 và 12. |
-| Đã ở v1.2–v1.4 | Chỉ migration 12. |
-| Đã có schema v1.5 | Không chạy lại migration. |
+| Dự án mới, chưa có schema Bếp Nhà | `01_schema.sql`, `02_functions.sql`, `03_supabase.sql`, `04_catalog_seed.sql`, `06_verified_storage_reference.sql`, `07_v11_recipes.sql`, `08_v11_food_images.sql`, `09_v11_household.sql`, `10_v11_schema_ready.sql`, `11_v12_dietary_groups.sql`, `12_v15_spaces.sql`, `13_v15_ai_archive.sql`, `14_v15_chat_recall.sql` |
+| Đã ở v1.0/v1.0.1 | Các migration 07–14. Có thể dùng `upgrade_v11_guarded.sql` thay 07–10, sau đó chạy 11–14. |
+| Đã ở v1.1 | Migration 11–14. |
+| Đã ở v1.2–v1.4 | Migration 12–14. |
+| Đã có schema v1.5 | Chỉ migration 13 và 14. |
+| Đã có cập nhật v1.6 | Kiểm tra marker, không cần chạy lại. |
 
 Toàn bộ SQL nằm trong [database/](database/). Với dự án mới, có thể chạy `05_cloud_smoke.sql` (SELECT-only) ngay sau 04 và trước 06/dữ liệu người dùng để kiểm tra fresh install. **Không chạy `90_demo_seed.sql` trên Cloud.** Sao lưu trước khi nâng cấp. Migration 12 không tự xóa/gộp kho hay trừ tồn kho.
 
 Kiểm tra schema hiện tại (SQL Editor):
 
 ```sql
-SELECT bep_nha.schema_version_v15() AS version;
+SELECT bep_nha.schema_version_v15() AS baseline,
+       bep_nha.schema_chat_recall_v15() AS chat_version,
+       to_regprocedure('bep_nha.archive_ai_conversation(uuid,uuid,uuid,boolean)') IS NOT NULL AS ai_archive;
 ```
 
-Kết quả đúng là `15`. Nếu đã nâng cấp đúng bản thì không cần chạy lại.
+Kết quả v1.6: baseline `15`, chat_version `14`, ai_archive `true`. Nếu đã nâng cấp đúng bản thì không cần chạy lại. Migration 13–14 thêm hàm và cột thu hồi; không tự xóa lịch sử hiện có.
 
 Thiết lập một login PostgreSQL dành riêng cho backend, kế thừa nhóm quyền `bep_nha_backend`, không superuser, không BYPASSRLS và không đồng thời kế thừa quyền worker. Worker tùy chọn dùng login khác, chỉ kế thừa `bep_nha_worker`. Không dùng tài khoản `postgres` hay service-role key chạy app. Giữ Data API tắt. Chi tiết: [Cloud Database](docs/CLOUD_DATABASE.md), [Quản lý không gian](docs/V15_SPACES.md).
 
@@ -160,6 +163,8 @@ OLLAMA_ENABLED=0
 - Mục Connect → Session pooler: lấy host thật, cổng **5432**, thay user bằng login hạn chế đã tạo. Percent-encode ký tự đặc biệt của mật khẩu khi đặt trong URL.
 - Tải chứng thư CA chính thức từ Database Settings của dự án, lưu tại `supabase-ca.crt` trong thư mục project. TLS luôn bật kiểm chứng chứng thư; không dùng cách bỏ qua xác minh để sửa lỗi.
 - Trong Authentication → URL Configuration, cấu hình Site URL và Redirect URL cho origin `http://127.0.0.1:3000` khi chạy local. Email xác minh/khôi phục thật cần SMTP phù hợp; loopback không thể truy cập từ thiết bị khác.
+
+Nếu trình duyệt không gọi được Supabase Auth nhưng máy chủ localhost kết nối được, có thể thêm `AUTH_LOCAL_RELAY=1` rồi khởi động lại. Relay chỉ hoạt động ở loopback, giữ Supabase Auth và xác minh TLS. Chạy `node scripts/check-auth-connection.mjs` để chẩn đoán.
 
 File .env, mật khẩu SQL, key AI và dữ liệu riêng không đưa lên GitHub, không chia sẻ trong ảnh/chat. Các biến môi trường đã có trong terminal có thể ưu tiên hơn .env; sửa cấu hình rồi khởi động lại server.
 
@@ -249,6 +254,7 @@ Khi muốn tạo công thức mới, hãy yêu cầu rõ ràng; ví dụ "Tạo 
 |---|---|
 | `npm ci` EUSAGE, ENOENT package.json | Kiểm tra thư mục chứa package.json và package-lock.json, tránh đứng ở thư mục ZIP bên ngoài. |
 | Node cũ | Cài Node.js ≥22.18; mở terminal mới. |
+| `CHAT_SCHEMA_REQUIRED` | Nếu đã schema v1.5, chạy migration 13 và 14, không chạy lại 01–12. |
 | `SCHEMA_V15_REQUIRED` | Kiểm tra schema marker và thứ tự migration; không chạy lại toàn bộ CSDL đang có. |
 | `ENOTFOUND`, `28P01` | Kiểm tra Session pooler host, restricted login và mật khẩu đã mã hóa ký tự đặc biệt. |
 | `SELF_SIGNED_CERT_IN_CHAIN` | Tải đúng CA chính thức, đặt DATABASE_CA_FILE; không tắt TLS. |
@@ -283,6 +289,7 @@ npm.cmd run test:auth-ui
 node tests/v15-ollama-browser.mjs
 node tests/v15-spaces-browser.mjs
 node tests/v15-plan-browser.mjs
+npm.cmd run test:e2e:v16
 ```
 
 Kiểm thử kết hợp model Ollama thật, HTTP và SQL cô lập (tùy chọn, cần Ollama local đang chạy):
@@ -297,6 +304,7 @@ Bộ test này không đọc .env thật. Không nhầm test mock/provider với
 
 | Tài liệu | Nội dung |
 |---|---|
+| [Cập nhật v1.6](docs/V16_CHAT_UPDATE.md) | Chat AI, thu hồi tin, migration 13–14, kiểm thử |
 | [Nâng cấp Windows v1.4 → v1.5](docs/V15_UPGRADE_WINDOWS.md) | ZIP cập nhật, migration và quy trình khởi động |
 | [Ollama local](docs/OLLAMA_LOCAL_AI.md) | Model, cấu hình, kiểm thử và bảo mật |
 | [Bản nháp công thức AI](docs/V15_AI_RECIPE_DRAFT.md) | Quy tắc kiểm tra và xác nhận lưu |

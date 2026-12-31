@@ -55,6 +55,13 @@ if (demo) {
       await db.close();
       throw Object.assign(Error("Database schema v1.5 migration is required"), { code: "SCHEMA_V15_REQUIRED" });
     }
+    try {
+      const features = await db.tx(c => one(c, "SELECT schema_chat_recall_v15() AS version, to_regprocedure('bep_nha.archive_ai_conversation(uuid,uuid,uuid,boolean)') IS NOT NULL AS ai_archive"));
+      if (features?.version !== 14 || !features.ai_archive) throw Error("Chat feature migration required");
+    } catch {
+      await db.close();
+      throw Object.assign(Error("Chat update migrations required"), { code: "CHAT_SCHEMA_REQUIRED" });
+    }
   } catch (e) {
     console.error(
       "Không thể kết nối PostgreSQL bằng tài khoản backend hạn chế. Kiểm tra cấu hình/TLS/quyền và mạng.",
@@ -66,6 +73,8 @@ if (demo) {
       console.error("Kiểm tra host Session pooler chính xác (Connect → Direct → Session pooler), rồi chạy npm run check:config.");
     if (e.code === "SCHEMA_V15_REQUIRED")
       console.error("CSDL chưa nâng lên v1.5. Nếu đã dùng v1.2–v1.4, chỉ chạy database/12_v15_spaces.sql theo README, không chạy lại 01–11.");
+    if (e.code === "CHAT_SCHEMA_REQUIRED")
+      console.error("Cần migration 13_v15_ai_archive.sql và 14_v15_chat_recall.sql cho bản cập nhật chat. Không chạy lại 01–12.");
     if (e.code === "28P01")
       console.error("Kiểm tra mật khẩu login SQL giới hạn và percent-encode nếu có ký tự đặc biệt; không dùng postgres.");
     process.exit(1);

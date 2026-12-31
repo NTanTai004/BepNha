@@ -25,6 +25,7 @@ try{
  const legacyOwner=(await admin.query("SELECT bep_nha.ensure_profile($1,'Legacy fixture') id",[legacyAuth])).rows[0].id;
  await admin.query("SELECT bep_nha.create_space($1,'household','Legacy duplicate fixture')",[legacyOwner]);
  await admin.query(await readFile(repo+'/database/12_v15_spaces.sql','utf8'));
+ for(const file of ['13_v15_ai_archive.sql','14_v15_chat_recall.sql'])await admin.query(await readFile(repo+'/database/'+file,'utf8'));
  const legacy=(await admin.query("SELECT (SELECT count(*)::int FROM bep_nha.spaces WHERE owner_id=$1 AND archived_at IS NULL) n,to_regclass('bep_nha.uq_active_space_owner_v15') idx",[legacyOwner])).rows[0];
  assert.equal(legacy.n,2);assert.equal(legacy.idx,null);
  for(const u of users)await admin.query('INSERT INTO auth.users(id) VALUES($1)',[u.id]);

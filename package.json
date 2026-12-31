@@ -1,6 +1,6 @@
 {
   "name": "bep-nha",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -26,7 +26,8 @@
     "test:auth-ui": "node tests/v14-auth.mjs",
     "test:ollama:live": "node scripts/ollama-smoke.mjs",
     "prepare:assets": "node scripts/prepare-assets.mjs",
-    "test:ollama:demo": "node scripts/ollama-demo-smoke.mjs --draft"
+    "test:ollama:demo": "node scripts/ollama-demo-smoke.mjs --draft",
+    "test:e2e:v16": "node tests/v15-ai-archive-browser.mjs && node tests/v15-chat-recall-browser.mjs"
   },
   "engines": {
     "node": ">=22.18"

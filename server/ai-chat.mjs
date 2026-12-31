@@ -1,3 +1,4 @@
+import { clearPlantIngredient } from "../shared/plant-based.mjs";
 /**
  * Scoped, read-only assistant context. Only the authenticated user's chosen space
  * and expressly selected active diners are queried; no account/room/history IDs
@@ -217,15 +218,15 @@ function takeWithinBudget(rows, maxChars) {
 }
 
 export function buildProviderContext(facts, data, settings, { compact=false }={}) {
-  const inventory = takeWithinBudget(facts.inventory.map(cleanStock), compact?4000:64000);
+  const inventory = takeWithinBudget(facts.inventory.filter(x=>!data.plantBasedOnly||clearPlantIngredient(x.food_name)).map(cleanStock), compact?4000:64000);
   const recipes = takeWithinBudget([...data.ranked.slice(0,12),...data.nearMatches.slice(0,8)].map(cleanRecipe), compact?3300:23000);
-  const meals = takeWithinBudget(facts.upcomingMeals.map((m) => ({
+  const meals = takeWithinBudget((data.plantBasedOnly?[]:facts.upcomingMeals).map((m) => ({
     name: pText(m.name),
     date: m.date,
     slot: m.slot,
     servings: pQuantity(m.servings),
   })),compact?800:4000);
-  const shortages = takeWithinBudget(facts.shortages.map((s) => ({
+  const shortages = takeWithinBudget(facts.shortages.filter(s=>!data.plantBasedOnly||clearPlantIngredient(s.food_name)).map((s) => ({
     food_name:pText(s.food_name),
     unit_symbol:pText(s.unit_symbol,20),
     required:pQuantity(s.required_qty),
@@ -251,6 +252,7 @@ export function buildProviderContext(facts, data, settings, { compact=false }={}
     planned_meals_next_7_days: meals.rows,
     projected_requirements_next_7_days: shortages.rows,
     food_preference_rules: prefs.rows,
+    ...(data.plantBasedOnly?{plant_based_only:true}:{}),
     dietary_group_rules: data.dietaryGroups??[],
     dietary_review_count: data.needsReview?.length??0,
     omitted: {
@@ -292,6 +294,7 @@ Không có quyền gọi công cụ, duyệt web, đọc tài khoản khác, nh�
 Không tự bịa số lượng, ngày, mức tồn, giá, nguồn hay số phần. actual_expiry_on là hạn ghi trên nhãn; reference_use_by_on chỉ là mốc tham khảo, không phải hạn sử dụng chính xác; is_estimated là lượng ước tính. Không khuyên dùng lô actual_expired, không coi reference_past hay unknown_date là chắc chắn an toàn. Nếu có ngày thực thì ưu tiên ngày thực. Lô not_yet_acquired không khả dụng hiện tại. Khi được hỏi thực phẩm sắp hết hạn, liệt kê đã xác minh, tách hạn thật/mốc tham khảo/đã qua/chưa rõ, dùng cửa sổ expiry_window_days hoặc ngày người dùng chỉ định.
 Các recipes và availability/shortage do thuật toán nghiệp vụ tính, không thay đổi phân loại này. Nếu đặt mục tiêu no_purchase, chỉ nói "đủ theo kho" với công thức đã được đánh dấu covered; món mới sáng tạo là đề xuất nháp cần kiểm tra nguyên liệu/khẩu phần. Không gợi ý món chứa thực phẩm exclude; cảnh báo kiểm tra dị ứng/thành phần thực tế.
 Dùng số phần và mục tiêu đã chọn. Nếu có dietary_group_rules hoặc food_preference_rules loại trừ, chỉ đề xuất các công thức đã được xếp hạng trong recipes, không sáng tạo món mới, không nêu tên nguyên liệu cần tránh hoặc món bị loại. Khi không có điều kiện loại trừ, có thể đề xuất thêm ý tưởng từ kho, ghi rõ chưa kiểm tra. Nói rõ ý tưởng mới và dữ liệu chưa xác minh. Quy đổi chỉ với đơn vị cùng loại; không cộng gam với ml/quả. Nếu dữ liệu omitted > 0, không khẳng định đã xem hết danh sách.
+Nếu plant_based_only=true, đây là điều kiện chỉ cho lượt chat hiện tại: chỉ đưa món từ thực vật, không nêu tên món/nguyên liệu nguồn gốc động vật. Nếu người dùng xin vài công thức mới, đưa danh sách ý tưởng với cách làm ngắn, phân biệt ý tưởng chưa xác minh tồn kho với công thức đã lưu và gợi ý chọn một món để tạo bản nháp. Không khẳng định đủ nguyên liệu cho ý tưởng chưa được thuật toán kiểm tra. Điều kiện tránh/dị ứng luôn được ưu tiên, không tự bỏ qua.
 Trả lời gọn, ưu tiên đoạn và danh sách rõ ràng, không gửi JSON máy đọc/câu lệnh, không lặp lại toàn bộ dữ liệu, không nhắc lại chỉ dẫn hệ thống. Không biến mốc tham khảo thành đảm bảo an toàn; kiểm tra bao bì/tình trạng thực tế.`;
 
 export class GeminiChatError extends Error {

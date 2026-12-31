@@ -14,6 +14,8 @@ export function authErrorMessage(error: unknown): string {
     return "Mật khẩu chưa đủ mạnh. Dùng ít nhất 8 ký tự và tuân thủ chính sách mật khẩu của Supabase.";
   if (/signup_disabled|signups not allowed/.test(details))
     return "Đăng ký tài khoản đang bị tắt trên Supabase. Liên hệ chủ triển khai ứng dụng.";
+  if (/auth_relay_unavailable|auth_relay_response/.test(details))
+    return "Máy chủ Bếp Nhà chưa kết nối được Supabase Auth. Hãy kiểm tra mạng bằng node scripts/check-auth-connection.mjs.";
   if (/authretryablefetcherror|failed to fetch|networkerror|network request failed|load failed|fetch failed/.test(details) || e?.status === 0)
     return "Không thể kết nối dịch vụ đăng nhập. Kiểm tra mạng và địa chỉ dự án Supabase; nếu lỗi tiếp diễn, kiểm tra SUPABASE_URL và publishable key ở máy chủ.";
   if (/invalid api key|invalid_api_key|no api key/.test(details))

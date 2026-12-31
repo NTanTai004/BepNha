@@ -24,6 +24,7 @@ import {
   ShoppingBasket,
   ShieldCheck,
   History,
+  Trash2,
 } from "lucide-react";
 import type { PageProps } from "./main";
 import { ScheduleDialog, RecipeForm } from "./meals";
@@ -103,10 +104,12 @@ export function Chat(p: PageProps) {
     [unread, setUnread] = useState(0),
     [hasMore, setHasMore] = useState(true),
     [muted, setMuted] = useState<boolean | null>(null),
-    [viewShare, setViewShare] = useState<Row | null>(null);
+    [viewShare, setViewShare] = useState<Row | null>(null),
+    [recallTarget, setRecallTarget] = useState<Row | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const intervalRef = useRef<string | null>(null);
   const requestSeq = useRef(0);
+  const oldestLoadedTime = useRef<string | null>(null);
   const a = useAction();
   const key = useRef(crypto.randomUUID());
   const writable = space.role !== "viewer";
@@ -117,22 +120,44 @@ export function Chat(p: PageProps) {
     }
     const seq = ++requestSeq.current;
     try {
-      const d = await api(path + "/chat/messages");
+      const d = await api(path + "/chat/messages" +
+        (oldestLoadedTime.current ? "?recalled_since=" + encodeURIComponent(oldestLoadedTime.current) : ""));
       if (seq !== requestSeq.current) return;
       const changed = intervalRef.current !== d.joined_at;
       intervalRef.current = d.joined_at;
       if (changed) {
         setReply(null);
         setViewShare(null);
+        setRecallTarget(null);
         setHasMore(d.messages.length >= 50);
       }
+      const recalled = new Map<string, string>(
+        (d.recalled ?? []).map((r: Row) => [r.message_id, r.recalled_at]),
+      );
+      for (const m of d.messages) if (m.recalled_at) recalled.set(m.id, m.recalled_at);
+      if (recalled.size) {
+        setReply((old) => old && recalled.has(old.id) ? null : old);
+        setViewShare((old) => old && recalled.has(old.message_id) ? null : old);
+        setRecallTarget((old) => old && recalled.has(old.id) ? null : old);
+      }
       setMessages((prev) => {
-        const merged = new Map((changed ? [] : prev).map((m) => [m.id, m]));
+        const merged = new Map<string, Row>((changed ? [] : prev).map((m) => [m.id, m]));
         for (const m of d.messages) merged.set(m.id, m);
-        return [...merged.values()].sort(
-          (x, y) =>
-            x.sent_at.localeCompare(y.sent_at) || x.id.localeCompare(y.id),
+        // A recalled message can be older than the newest 50 fetched rows.
+        // Apply authoritative tombstones to all already paged-in messages.
+        for (const [mid, m] of merged) {
+          if (recalled.has(mid)) merged.set(mid, {
+            ...m, recalled_at: recalled.get(mid), body: null, reply_to_id: null,
+            reply_to_recalled: false, attachments: [], reactions: [], shares: [],
+          });
+          else if (m.reply_to_id && recalled.has(m.reply_to_id))
+            merged.set(mid, { ...m, reply_to_recalled: true });
+        }
+        const sorted = [...merged.values()].sort(
+          (x, y) => x.sent_at.localeCompare(y.sent_at) || x.id.localeCompare(y.id),
         );
+        oldestLoadedTime.current = sorted[0]?.sent_at ?? null;
+        return sorted;
       });
       setPins(d.pins);
       setUnread(Number(d.unread));
@@ -141,8 +166,10 @@ export function Chat(p: PageProps) {
     } catch (e: any) {
       if (seq !== requestSeq.current) return;
       intervalRef.current = null;
+      oldestLoadedTime.current = null;
       setReply(null);
       setViewShare(null);
+      setRecallTarget(null);
       setMessages([]);
       setPins([]);
       setError(e.message);
@@ -168,8 +195,10 @@ export function Chat(p: PageProps) {
       if(!active)return;
       requestSeq.current++;
       intervalRef.current=null;
+      oldestLoadedTime.current=null;
       setReply(null);
       setViewShare(null);
+      setRecallTarget(null);
       setMessages([]);
       setPins([]);
       setError("Bạn không còn quyền truy cập nhóm chat.");
@@ -226,6 +255,7 @@ export function Chat(p: PageProps) {
     const first = messages[0];
     if (!first) return;
     await a.run(async () => {
+      const seq = requestSeq.current;
       const d = await api(
         path +
           "/chat/messages?before_time=" +
@@ -233,16 +263,20 @@ export function Chat(p: PageProps) {
           "&before_id=" +
           first.id,
       );
-      if (d.joined_at !== intervalRef.current) {
+      // A newer refresh may have received a tombstone while loading an
+      // older page. Never merge a possibly stale page over that refresh.
+      if (seq !== requestSeq.current || d.joined_at !== intervalRef.current) {
         await request();
         return;
       }
-      setMessages((prev) => [
-        ...d.messages
-          .reverse()
-          .filter((m: Row) => !prev.some((x) => x.id === m.id)),
-        ...prev,
-      ]);
+      setMessages((prev) => {
+        const loaded = [
+          ...d.messages.reverse().filter((m: Row) => !prev.some((x) => x.id === m.id)),
+          ...prev,
+        ];
+        oldestLoadedTime.current = loaded[0]?.sent_at ?? null;
+        return loaded;
+      });
       if (d.messages.length < 50) setHasMore(false);
     }, "Đã tải tin nhắn cũ hơn.");
   };
@@ -266,6 +300,27 @@ export function Chat(p: PageProps) {
       });
       await request();
     });
+  };
+  const recall = async () => {
+    const target = recallTarget;
+    if (!target || target.recalled_at || target.sender_id !== me.id) return;
+    await a.run(async () => {
+      const d = await api(path + "/chat/messages/" + target.id, {
+        method: "DELETE",
+        body: { confirm_recall: true },
+      });
+      setRecallTarget(null);
+      setReply((old) => old?.id === target.id ? null : old);
+      setViewShare((old) => old?.message_id === target.id ? null : old);
+      setPins((old) => old.filter((pin) => pin.message_id !== target.id));
+      // Immediately remove payload; then synchronize with the server.
+      requestSeq.current++;
+      setMessages((old) => old.map((m) => m.id === target.id ? {
+        ...m, recalled_at: d.recalled_at, body: null, reply_to_id: null,
+        reply_to_recalled: false, attachments: [], reactions: [], shares: [],
+      } : m.reply_to_id === target.id ? { ...m, reply_to_recalled: true } : m));
+      await request();
+    }, "Đã thu hồi tin nhắn.");
   };
   return space.kind !== "household" ? (
     <section className="card">
@@ -404,12 +459,15 @@ export function Chat(p: PageProps) {
                         )}
                       </div>
                       <div className="bubble">
+                        {m.recalled_at ? <p className="recalled-message"><em>Tin nhắn đã được thu hồi.</em></p> : <>
                         {m.reply_to_id && (
                           <div className="quoted">
                             Trả lời:{" "}
-                            {quoted
-                              ? quoted.body?.slice(0, 120) || "Tệp đính kèm"
-                              : "Tin đang tải"}
+                            {m.reply_to_recalled || quoted?.recalled_at
+                              ? "Tin nhắn đã được thu hồi"
+                              : quoted
+                                ? quoted.body?.slice(0, 120) || "Tệp đính kèm"
+                                : "Tin đang tải"}
                           </div>
                         )}
                         {m.body && <p>{m.body}</p>}
@@ -439,8 +497,9 @@ export function Chat(p: PageProps) {
                           </button>
                         ))}
                         {likes > 0 && <small>❤️ {likes}</small>}
+                        </>}
                       </div>
-                      {writable && (
+                      {writable && !m.recalled_at && (
                         <div className="message-actions">
                           <button
                             title="Trả lời"
@@ -473,6 +532,17 @@ export function Chat(p: PageProps) {
                           >
                             <Pin size={16} />
                           </button>
+                          {own && (
+                            <button
+                              title="Thu hồi tin nhắn"
+                              aria-label="Thu hồi tin nhắn"
+                              className="danger-text"
+                              disabled={a.busy}
+                              onClick={() => { a.clear(); setRecallTarget(m); }}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -562,7 +632,21 @@ export function Chat(p: PageProps) {
         )}
         {!writable && <p className="muted center">Bạn có quyền chỉ xem.</p>}
       </section>
-      <Result error={a.error} success={a.success} />
+      <Result error={recallTarget ? "" : a.error} success={a.success} />
+      {recallTarget && (
+        <Modal
+          title="Thu hồi tin nhắn?"
+          subtitle="Nội dung sẽ bị ẩn với mọi thành viên. Không thể hoàn tác."
+          onClose={() => { if (!a.busy) setRecallTarget(null); }}
+        >
+          <p>Bạn chỉ có thể thu hồi tin nhắn do chính mình gửi. Nếu tin có ảnh hoặc nội dung chia sẻ, phần đó sẽ không còn mở được từ nhóm chat.</p>
+          <Result error={a.error} success="" />
+          <div className="row between">
+            <button className="btn secondary" disabled={a.busy} onClick={() => setRecallTarget(null)}>Hủy</button>
+            <button className="btn danger-text" disabled={a.busy} onClick={recall}>Xác nhận thu hồi</button>
+          </div>
+        </Modal>
+      )}
       {viewShare && (
         <ViewShare
           {...p}
@@ -799,7 +883,9 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     [savedDrafts,setSavedDrafts]=useState<Record<string,Row>>({}),
     [filtersOpen,setFiltersOpen]=useState(false),
     [pending,setPending]=useState<string|null>(null),
-    [copied,setCopied]=useState("");
+    [copied,setCopied]=useState(""),
+    [deletingConversation,setDeletingConversation]=useState<Row|null>(null),
+    [deletedConversations,setDeletedConversations]=useState<string[]>([]);
   const initialized=useRef(false);
   const dietCatalog=useResource<Row>(()=>api(path+"/catalog"),[path]);
   const diners=useResource<Row[]>(()=>api(path+"/members"),[path]);
@@ -834,7 +920,24 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     }else thread.scrollTop=thread.scrollHeight;
   },[conv,visible.length,visible[0]?.id,pending,a.busy,answeredPending]);
   const resetDraft=()=>{setText("");setTurnGroups([]);setTurnFoods([]);setFiltersOpen(false);a.clear();key.current=crypto.randomUUID();sentSignature.current="";setPending(null);};
-  const chooseConversation=(id:string)=>{initialized.current=true;setConv(id);resetDraft();composer.current?.focus();};
+  const chooseConversation=(id:string)=>{initialized.current=true;setDeletingConversation(null);setConv(id);resetDraft();composer.current?.focus();};
+  const askDeleteConversation=()=>{
+    if(!conv||a.busy)return;
+    a.clear();
+    setDeletingConversation(convs.value?.find(c=>c.id===conv)??{id:conv,title:"Cuộc trò chuyện này"});
+  };
+  const deleteConversation=async()=>{
+    const target=deletingConversation;
+    if(!target||a.busy)return;
+    await a.run(async()=>{
+      await api(path+"/ai-conversations/"+target.id,{method:"DELETE",body:{confirm_delete:true}});
+      // Filter stale select results immediately while the server list refreshes.
+      setDeletedConversations(v=>[...v,target.id]);
+      chooseConversation("");
+      setSavedDrafts({});
+      convs.refresh();
+    },"Đã xóa cuộc trò chuyện khỏi lịch sử.");
+  };
   const updateText=(value:string)=>{
     setText(value);
     const groups=parseDietaryRestrictions(value), foods=parseExactFoodRestrictions(value,dietCatalog.value?.foods??[]);
@@ -853,7 +956,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
   };
   const send=async(e:React.FormEvent)=>{
     e.preventDefault();
-    if(sending.current||a.busy||!text.trim())return;
+    if(sending.current||a.busy||deletingConversation||!text.trim())return;
     sending.current=true;
     const question=text.trim();
     pendingBaseline.current=new Set(visible.map(m=>m.id));pendingKey.current="";
@@ -912,17 +1015,27 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
         </div>
         <div className="assistant-history">
           <History size={16}/>
-          <select aria-label="Cuộc trò chuyện riêng" value={conv} disabled={a.busy} onChange={e=>chooseConversation(e.target.value)}>
+          <select aria-label="Cuộc trò chuyện riêng" value={conv} disabled={a.busy||Boolean(deletingConversation)} onChange={e=>chooseConversation(e.target.value)}>
             <option value="">Cuộc trò chuyện mới</option>
-            {convs.value?.map(c=><option key={c.id} value={c.id}>{c.title} · {new Date(c.created_at).toLocaleDateString("vi-VN")}</option>)}
+            {convs.value?.filter(c=>!deletedConversations.includes(c.id)).map(c=><option key={c.id} value={c.id}>{c.title} · {new Date(c.created_at).toLocaleDateString("vi-VN")}</option>)}
           </select>
-          <button className="assistant-new" title="Cuộc trò chuyện mới" aria-label="Cuộc trò chuyện mới" disabled={a.busy} onClick={()=>chooseConversation("")}><Plus size={18}/><span>Mới</span></button>
+          <button className="assistant-new" title="Cuộc trò chuyện mới" aria-label="Cuộc trò chuyện mới" disabled={a.busy||Boolean(deletingConversation)} onClick={()=>chooseConversation("")}><Plus size={18}/><span>Mới</span></button>
+          <button type="button" className="assistant-new danger-text" title="Xóa cuộc trò chuyện AI" aria-label="Xóa cuộc trò chuyện AI" style={{minWidth:44,minHeight:44,justifyContent:"center"}} disabled={!conv||a.busy||Boolean(deletingConversation)} onClick={askDeleteConversation}><Trash2 size={18}/></button>
         </div>
       </div>
       <div className="assistant-privacy">
         <ShieldCheck size={15}/>
         <span>Hội thoại riêng từng tài khoản · {providerNote}</span>
       </div>
+      {deletingConversation&&<section className="notice stack" aria-label="Xác nhận xóa cuộc trò chuyện AI" style={{margin:"8px 12px",flexShrink:0}}>
+        <strong className="break-word">Xóa “{deletingConversation.title || "Cuộc trò chuyện này"}”?</strong>
+        <small>Hội thoại riêng này sẽ không còn trong lịch sử AI và không thể tự khôi phục qua ứng dụng. Dữ liệu lịch sử vẫn được lưu trữ trong cơ sở dữ liệu. Kho và công thức đã lưu không thay đổi.</small>
+        <div className="button-row">
+          <button type="button" className="btn secondary" style={{minHeight:44}} disabled={a.busy} onClick={()=>{setDeletingConversation(null);a.clear();}}>Hủy</button>
+          <button type="button" className="btn primary" style={{minHeight:44}} disabled={a.busy} onClick={()=>void deleteConversation()}>Xác nhận xóa hội thoại</button>
+        </div>
+        {a.error&&<ErrorBox error={a.error}/>}
+      </section>}
       <div className="ai-messages assistant-thread" aria-label="Tin nhắn trợ lý" role="log" aria-live="polite" ref={chatScroll}>
         {convs.error&&<ErrorBox error={convs.error}/>}
         {messages.error?<ErrorBox error={messages.error}/>:conv&&messages.loading&&messages.value?.id!==conv&&!pending?<Loading/>:!visible.length&&!pending?(
@@ -935,11 +1048,11 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
           </div>
         ):(
           <>{[...visible].reverse().map(m=>{
-            const own=m.role==="user", gemini=m.structured_result?.provider==="gemini", local=m.structured_result?.provider==="ollama";
+            const own=m.role==="user", gemini=m.structured_result?.provider==="gemini", local=m.structured_result?.provider==="ollama", guide=m.structured_result?.provider==="guide";
             return <div className={"message-row assistant-message "+(own?"own":"")} key={m.id}>
               {!own&&<div className="assistant-avatar"><Sparkles size={17}/></div>}
               <div className="message-wrap">
-                <span className="message-meta">{own?"Bạn":gemini?"Gemini · gợi ý tham khảo":local?"AI cục bộ · gợi ý tham khảo":m.structured_result?.requested_provider==="ollama"?"Thuật toán kho · không phải AI cục bộ":"Thuật toán kho · không phải Gemini"}</span>
+                <span className="message-meta">{own?"Bạn":guide?"Hướng dẫn Bếp Nhà":gemini?"Gemini · gợi ý tham khảo":local?"AI cục bộ · gợi ý tham khảo":m.structured_result?.requested_provider==="ollama"?"Thuật toán kho · không phải AI cục bộ":"Thuật toán kho · không phải Gemini"}</span>
                 <div className="bubble">
                   {own?<p>{m.content}</p>:<AssistantText content={m.content}/>}
                   {!own&&(gemini||local)&&<small className="assistant-caution">AI có thể trả lời sai. Kiểm tra nguyên liệu và nhãn thực tế.</small>}
@@ -986,9 +1099,9 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
         <form className="assistant-input" onSubmit={send}>
           <textarea ref={composer} aria-label="Hỏi trợ lý" rows={2} placeholder="Hỏi Bếp Nhà bất cứ điều gì về nấu ăn…" value={text} maxLength={2000} readOnly={a.busy} onChange={e=>updateText(e.target.value)}
             onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(text.trim()&&!a.busy)e.currentTarget.form?.requestSubmit();}}}/>
-          <button className="assistant-send" disabled={a.busy||!text.trim()} aria-label="Gửi câu hỏi"><ArrowUp size={23}/></button>
+          <button className="assistant-send" disabled={a.busy||Boolean(deletingConversation)||!text.trim()} aria-label="Gửi câu hỏi"><ArrowUp size={23}/></button>
         </form>
-        {a.error&&<ErrorBox error={a.error}/>}
+        {!deletingConversation&&<Result error={a.error} success={a.success}/>}
         <p className="assistant-footer">Enter để gửi · Shift+Enter xuống dòng <span>•</span> Gợi ý không tự thay đổi kho.</p>
       </div>
     </div>

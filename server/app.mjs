@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { authMiddleware } from "./auth.mjs";
+import { authRelayEnabled, createAuthRelay } from "./auth-relay.mjs";
 import { routes } from "./routes.mjs";
 import { geminiEnabled, geminiRuntimeStatus, ollamaRuntimeStatus, chatProvider } from "./ai-chat.mjs";
 import { makeStorage } from "./storage.mjs";
@@ -73,9 +74,12 @@ export function createApp({ db, config, localUsers, notify }) {
       },
     }),
   );
+  const relay = authRelayEnabled(config, localUsers);
+  if (relay) app.use("/api/auth-relay", createAuthRelay(config));
   app.use(express.json({ limit: "6mb" }));
   app.get("/api/config", (r, res) =>
     res.json({
+      authLocalRelay: relay,
       supabaseUrl: localUsers ? null : config.supabaseUrl ?? null,
       anonKey: localUsers ? null : config.anonKey ?? null,
       demo: Boolean(localUsers),

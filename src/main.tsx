@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Auth } from "./auth-v14";
+import { localAuthFetch } from "./auth-transport";
 import { createRoot } from "react-dom/client";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -99,6 +100,7 @@ function App() {
         setConfig(c);
         if (!c.demo && c.supabaseUrl && c.anonKey) {
           const client = createClient(c.supabaseUrl, c.anonKey, {
+            ...(c.authLocalRelay ? { global: { fetch: localAuthFetch(c.supabaseUrl) } } : {}),
             auth: {
               storage: sessionStorage,
               persistSession: true,
