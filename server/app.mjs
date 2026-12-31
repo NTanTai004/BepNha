@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { authMiddleware } from "./auth.mjs";
+import { recipeWebEnabled } from "./recipe-web.mjs";
 import { authRelayEnabled, createAuthRelay } from "./auth-relay.mjs";
 import { routes } from "./routes.mjs";
 import { geminiEnabled, geminiRuntimeStatus, ollamaRuntimeStatus, chatProvider } from "./ai-chat.mjs";
@@ -79,6 +80,7 @@ export function createApp({ db, config, localUsers, notify }) {
   app.use(express.json({ limit: "6mb" }));
   app.get("/api/config", (r, res) =>
     res.json({
+      recipeWebEnabled: recipeWebEnabled(config),
       authLocalRelay: relay,
       supabaseUrl: localUsers ? null : config.supabaseUrl ?? null,
       anonKey: localUsers ? null : config.anonKey ?? null,

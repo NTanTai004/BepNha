@@ -1,6 +1,6 @@
 {
   "name": "bep-nha",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -27,7 +27,9 @@
     "test:ollama:live": "node scripts/ollama-smoke.mjs",
     "prepare:assets": "node scripts/prepare-assets.mjs",
     "test:ollama:demo": "node scripts/ollama-demo-smoke.mjs --draft",
-    "test:e2e:v16": "node tests/v15-ai-archive-browser.mjs && node tests/v15-chat-recall-browser.mjs"
+    "test:e2e:v16": "node tests/v15-ai-archive-browser.mjs && node tests/v15-chat-recall-browser.mjs",
+    "test:recipe-web:live": "node scripts/recipe-web-smoke.mjs",
+    "test:e2e:v17": "node tests/v17-web-browser.mjs && node tests/saved-preferences-browser.mjs"
   },
   "engines": {
     "node": ">=22.18"

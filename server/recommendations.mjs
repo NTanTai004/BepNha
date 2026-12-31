@@ -2,6 +2,7 @@ import { all } from "./db.mjs";
 import { HttpError } from "./validation.mjs";
 import { effectiveRules, uniqueGroups, recipeRule } from "../shared/dietary.mjs";
 import { clearPlantRecipe } from "../shared/plant-based.mjs";
+import { summarizeSavedPreferences, hardPreferenceTerms, preferenceFit, comparePreferenceTier } from "./personalization.mjs";
 export const goals = ["use_soon", "no_purchase", "quick", "budget", "taste"];
 const weights = {
   use_soon: [0.45, 0.35, 0.1, 0.1],
@@ -34,7 +35,7 @@ export function scoreRecipes(
   servings,
   maxMinutes,
   today,
-  { dietaryGroups = [], steps = [], temporaryFoods=[], plantBasedOnly=false } = {},
+  { dietaryGroups = [], steps = [], temporaryFoods=[], plantBasedOnly=false, dinerCount=1 } = {},
 ) {
   const byFood = new Map();
   for (const l of lots) {
@@ -44,14 +45,9 @@ export function scoreRecipes(
   }
   const allPrefs=[...prefs,...temporaryFoods.map(f=>({food_id:f.id,food_name:f.name,preference:"avoid"}))];
   const rules=effectiveRules(allPrefs,dietaryGroups);
-  rules.excludedNames=allPrefs.filter(p=>["avoid","allergy"].includes(p.preference)&&p.food_name).map(p=>p.food_name);
+  rules.excludedNames=hardPreferenceTerms(allPrefs);
+  const savedPreferences=summarizeSavedPreferences(prefs,dinerCount);
   const needsReview=[], excludedCount={value:0};
-  const liked = new Set(
-    prefs.filter((p) => p.preference === "like").map((p) => p.food_id),
-  );
-  const disliked = new Set(
-    prefs.filter((p) => p.preference === "dislike").map((p) => p.food_id),
-  );
   const ranked = [];
   for (const r of recipes) {
     const raw = ingredients.filter((i) => i.recipe_id === r.id);
@@ -114,16 +110,8 @@ export function scoreRecipes(
     const count = Math.max(1, reqs.length);
     const cov = reqs.reduce((s, i) => s + i.coverage, 0) / count;
     const soon = reqs.reduce((s, i) => s + i.near, 0) / count;
-    const taste = Math.max(
-      0,
-      Math.min(
-        1,
-        0.5 +
-          (ing.filter((i) => liked.has(i.food_id)).length -
-            ing.filter((i) => disliked.has(i.food_id)).length) /
-            count,
-      ),
-    );
+    const fit=preferenceFit(r,ing,recipeSteps,prefs,savedPreferences);
+    const taste = Math.max(0, Math.min(1,0.5+(fit.likeMatches-fit.dislikeMatches)/count));
     const quick = r.cook_minutes ? Math.max(0, 1 - r.cook_minutes / 120) : 0;
     const w = weights[goal] ?? weights.use_soon;
     const score =
@@ -138,6 +126,7 @@ export function scoreRecipes(
       ...r,
       servings,
       ingredients: ing,
+      ...fit,
       availability,
       score: Math.round(score * 100),
       priceKnown: reqs.length > 0 && reqs.every((i) => i.costVnd !== null),
@@ -164,11 +153,12 @@ export function scoreRecipes(
   }
   ranked.forEach((r) => delete r.baseScore);
   ranked.sort(
-    (a, b) => b.score - a.score || a.name.localeCompare(b.name, "vi"),
+    (a, b) => comparePreferenceTier(a,b) || b.score - a.score || a.name.localeCompare(b.name, "vi"),
   );
   return {
     goal,
     servings,
+    savedPreferences,
     ...(plantBasedOnly?{plantBasedOnly:true}:{}),
     dietaryGroups: rules.groups,
     temporaryFoodNames:temporaryFoods.map(f=>f.name),
@@ -240,18 +230,18 @@ export async function suggestions(
     servings,
     maxMinutes,
     today,
-    {dietaryGroups:groups,steps,temporaryFoods,plantBasedOnly},
-  ),dinerIds:activeUsers.filter(id=>id!==actor)};
+    {dietaryGroups:groups,steps,temporaryFoods,plantBasedOnly,dinerCount:activeUsers.length},
+  ),preferenceGuardTerms:hardPreferenceTerms(prefs),dinerIds:activeUsers.filter(id=>id!==actor)};
 }
 
 export async function loadDietaryPreferences(c,space,actor,memberIds=[],dietaryGroups=[]){
   const users=[...new Set([actor,...memberIds])];
   const prefs = await all(
     c,
-    "SELECT p.food_id,p.preference,f.name AS food_name FROM user_food_preferences p JOIN foods f ON f.id=p.food_id JOIN space_members m ON m.user_id=p.user_id WHERE m.space_id=$1 AND m.status='active' AND p.user_id=ANY($2::uuid[]) AND (f.space_id IS NULL OR f.space_id=$1)",
+    "SELECT p.food_id,p.preference,f.name AS food_name,ARRAY(SELECT fa.alias FROM food_aliases fa WHERE fa.food_id=f.id ORDER BY fa.alias) AS aliases FROM user_food_preferences p JOIN foods f ON f.id=p.food_id JOIN space_members m ON m.user_id=p.user_id JOIN app_users u ON u.id=m.user_id AND u.disabled_at IS NULL WHERE m.space_id=$1 AND m.status='active' AND p.user_id=ANY($2::uuid[]) AND (f.space_id IS NULL OR f.space_id=$1)",
     [space, users],
   );
-  const saved = await all(c,"SELECT up.dietary_groups FROM user_preferences up JOIN space_members m ON m.user_id=up.user_id WHERE m.space_id=$1 AND m.status='active' AND up.user_id=ANY($2::uuid[])",[space,users]);
-  const memberRows=await all(c,"SELECT user_id FROM space_members WHERE space_id=$1 AND status='active' AND user_id=ANY($2::uuid[])",[space,users]);
+  const saved = await all(c,"SELECT up.dietary_groups FROM user_preferences up JOIN space_members m ON m.user_id=up.user_id JOIN app_users u ON u.id=m.user_id AND u.disabled_at IS NULL WHERE m.space_id=$1 AND m.status='active' AND up.user_id=ANY($2::uuid[])",[space,users]);
+  const memberRows=await all(c,"SELECT m.user_id FROM space_members m JOIN app_users u ON u.id=m.user_id AND u.disabled_at IS NULL WHERE m.space_id=$1 AND m.status='active' AND m.user_id=ANY($2::uuid[])",[space,users]);
   return {prefs,activeUsers:memberRows.map(x=>x.user_id),groups:uniqueGroups([...dietaryGroups,...saved.flatMap(x=>x.dietary_groups??[])])};
 }

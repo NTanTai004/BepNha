@@ -60,6 +60,11 @@ export function foodRule(food,rules) {
  const c=classifyFood(food.food_name??food.name);
  const match=c.groups.filter(g=>rules.groups.includes(g));
  if(match.length)return {status:'excluded',reason:match.map(g=>GROUP_LABELS[g]).join(' · ')};
+ // A different catalog ID may use a saved excluded food's name/alias.
+ // Don't claim the products are identical; require ingredient review and
+ // keep that recipe out of the recommendation until the user verifies it.
+ if((rules.excludedNames??[]).some(name=>normalized(name)&&includes(food.food_name??food.name,normalized(name))))
+   return {status:'review',reason:'Tên hoặc biệt danh nguyên liệu trùng thực phẩm đã khai báo cần tránh'};
  if((rules.groups.length||rules.excluded.size) && c.unknown)return {status:'review',reason:'Thành phần chế phẩm/gia vị chưa rõ'};
  return {status:'clear'};
 }

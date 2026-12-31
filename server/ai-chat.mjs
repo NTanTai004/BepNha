@@ -1,4 +1,5 @@
 import { clearPlantIngredient } from "../shared/plant-based.mjs";
+import { assistantRecipeChoices } from "./personalization.mjs";
 /**
  * Scoped, read-only assistant context. Only the authenticated user's chosen space
  * and expressly selected active diners are queried; no account/room/history IDs
@@ -87,7 +88,7 @@ export function classifyInventory(rows, today, windowDays = 3) {
  * account identifiers, attachments, chat group messages, addresses or raw prices.
  * The dates come from local_day(space), not the server's clock/timezone.
  */
-export async function loadAssistantFacts(c, space, actor, settings, question, {includeProviderContext=true}={}) {
+export async function loadAssistantFacts(c, space, actor, settings, question, {includeProviderContext=true,savedPreferences}={}) {
   const [{today}] = await all(c, "SELECT to_char(local_day($1),'YYYY-MM-DD') AS today", [space]);
   const intent = expiryIntent(question);
   const rows = await all(c, `
@@ -106,13 +107,13 @@ export async function loadAssistantFacts(c, space, actor, settings, question, {i
   const meal_focus=/thuc\s*don|ke\s*hoach\s*bua|bua\s*an\s*(?:tuan|ngay)|lich\s*nau/.test(normalizedQuestion);
   if(!includeProviderContext&&!meal_focus) return {
     snapshot_date:today,expiry_window_days:intent.days,expiry_focus:intent.focused,
-    meal_focus,...stock,excluded:[],disliked:[],liked:[],upcomingMeals:[],shortages:[],
+    meal_focus,...stock,excluded:savedPreferences?.excluded??[],disliked:savedPreferences?.disliked??[],liked:savedPreferences?.liked??[],upcomingMeals:[],shortages:[],
   };
   // Never read preferences for inactive/nonmember requested IDs. Aggregate food
   // preferences across selected diners without passing any individual identity or
   // allergy/health reason to the provider. The ranking engine remains authoritative.
   const users = [...new Set([actor, ...(settings.memberIds ?? [])])];
-  const prefs = includeProviderContext ? await all(c, `
+  const prefs = includeProviderContext&&!savedPreferences ? await all(c, `
     SELECT DISTINCT f.name AS food_name,p.preference
     FROM user_food_preferences p
     JOIN space_members m ON m.user_id=p.user_id
@@ -120,9 +121,9 @@ export async function loadAssistantFacts(c, space, actor, settings, question, {i
     WHERE m.space_id=$1 AND m.status='active' AND p.user_id=ANY($2::uuid[])
       AND (f.space_id IS NULL OR f.space_id=$1)
   `, [space, users]) : [];
-  const excluded = [...new Set(prefs.filter((p) => ["allergy","avoid"].includes(p.preference)).map((p) => p.food_name))];
-  const disliked = [...new Set(prefs.filter((p) => p.preference==="dislike").map((p) => p.food_name))].filter((x) => !excluded.includes(x));
-  const liked = [...new Set(prefs.filter((p) => p.preference==="like").map((p) => p.food_name))].filter((x) => !excluded.includes(x) && !disliked.includes(x));
+  const excluded = savedPreferences?.excluded ?? [...new Set(prefs.filter((p) => ["allergy","avoid"].includes(p.preference)).map((p) => p.food_name))];
+  const disliked = savedPreferences?.disliked ?? [...new Set(prefs.filter((p) => p.preference==="dislike").map((p) => p.food_name))].filter((x) => !excluded.includes(x));
+  const liked = savedPreferences?.liked ?? [...new Set(prefs.filter((p) => p.preference==="like").map((p) => p.food_name))].filter((x) => !excluded.includes(x) && !disliked.includes(x));
   const end = plusDays(today, 6);
   // Only actual active/planned meals influence the shortage function.
   const upcomingMeals = await all(c, `
@@ -191,6 +192,8 @@ const cleanRecipe = (x) => ({
   availability: x.availability,
   score: x.score,
   estimated_cost_vnd: x.estimatedCostVnd ?? null,
+  ...(x.dislikedFoodNames?.length?{disliked_food_names:x.dislikedFoodNames.map(n=>pText(n))}:{}),
+  ...(x.likedFoodNames?.length?{liked_food_names:x.likedFoodNames.map(n=>pText(n))}:{}),
   ingredients: (x.ingredients ?? []).map((i) => ({
     food_name: pText(i.food_name),
     unit_symbol: pText(i.unit_symbol,20),
@@ -219,7 +222,8 @@ function takeWithinBudget(rows, maxChars) {
 
 export function buildProviderContext(facts, data, settings, { compact=false }={}) {
   const inventory = takeWithinBudget(facts.inventory.filter(x=>!data.plantBasedOnly||clearPlantIngredient(x.food_name)).map(cleanStock), compact?4000:64000);
-  const recipes = takeWithinBudget([...data.ranked.slice(0,12),...data.nearMatches.slice(0,8)].map(cleanRecipe), compact?3300:23000);
+  const choices=assistantRecipeChoices(data);
+  const recipes = takeWithinBudget([...choices.ranked.slice(0,12),...choices.nearMatches.slice(0,8)].map(cleanRecipe), compact?3300:23000);
   const meals = takeWithinBudget((data.plantBasedOnly?[]:facts.upcomingMeals).map((m) => ({
     name: pText(m.name),
     date: m.date,
@@ -252,12 +256,14 @@ export function buildProviderContext(facts, data, settings, { compact=false }={}
     planned_meals_next_7_days: meals.rows,
     projected_requirements_next_7_days: shortages.rows,
     food_preference_rules: prefs.rows,
+    ...(data.savedPreferences?{preferences_diners_count:data.savedPreferences.dinerCount,
+      preferable_recipes_available:choices.softAlternatives}:{}),
     ...(data.plantBasedOnly?{plant_based_only:true}:{}),
     dietary_group_rules: data.dietaryGroups??[],
     dietary_review_count: data.needsReview?.length??0,
     omitted: {
       inventory: inventory.omitted,
-      recipes: recipes.omitted + Math.max(0,data.ranked.length-12) + Math.max(0,data.nearMatches.length-8),
+      recipes: recipes.omitted + Math.max(0,choices.ranked.length-12) + Math.max(0,choices.nearMatches.length-8),
       meals: meals.omitted,
       shortages: shortages.omitted,
       food_preference_rules: prefs.omitted,
@@ -294,6 +300,7 @@ Không có quyền gọi công cụ, duyệt web, đọc tài khoản khác, nh�
 Không tự bịa số lượng, ngày, mức tồn, giá, nguồn hay số phần. actual_expiry_on là hạn ghi trên nhãn; reference_use_by_on chỉ là mốc tham khảo, không phải hạn sử dụng chính xác; is_estimated là lượng ước tính. Không khuyên dùng lô actual_expired, không coi reference_past hay unknown_date là chắc chắn an toàn. Nếu có ngày thực thì ưu tiên ngày thực. Lô not_yet_acquired không khả dụng hiện tại. Khi được hỏi thực phẩm sắp hết hạn, liệt kê đã xác minh, tách hạn thật/mốc tham khảo/đã qua/chưa rõ, dùng cửa sổ expiry_window_days hoặc ngày người dùng chỉ định.
 Các recipes và availability/shortage do thuật toán nghiệp vụ tính, không thay đổi phân loại này. Nếu đặt mục tiêu no_purchase, chỉ nói "đủ theo kho" với công thức đã được đánh dấu covered; món mới sáng tạo là đề xuất nháp cần kiểm tra nguyên liệu/khẩu phần. Không gợi ý món chứa thực phẩm exclude; cảnh báo kiểm tra dị ứng/thành phần thực tế.
 Dùng số phần và mục tiêu đã chọn. Nếu có dietary_group_rules hoặc food_preference_rules loại trừ, chỉ đề xuất các công thức đã được xếp hạng trong recipes, không sáng tạo món mới, không nêu tên nguyên liệu cần tránh hoặc món bị loại. Khi không có điều kiện loại trừ, có thể đề xuất thêm ý tưởng từ kho, ghi rõ chưa kiểm tra. Nói rõ ý tưởng mới và dữ liệu chưa xác minh. Quy đổi chỉ với đơn vị cùng loại; không cộng gam với ml/quả. Nếu dữ liệu omitted > 0, không khẳng định đã xem hết danh sách.
+Khẩu vị lưu sẵn gồm exclude (loại), dislike (không thích, ưu tiên món khác), like (ưu ái). Tránh đề xuất nguyên liệu dislike nếu preferable_recipes_available=true; các công thức chứa disliked_food_names chỉ là lựa chọn phụ, phải nói rõ có nguyên liệu không thích nếu đó là lựa chọn duy nhất. Không coi dislike là dị ứng. Khi các người ăn có sở thích trái nhau, ưu tiên tránh/dị ứng rồi không thích trước thích; dùng đúng danh sách đã lọc, không gợi ý món bị loại. Không kể danh tính người có khẩu vị riêng.
 Nếu plant_based_only=true, đây là điều kiện chỉ cho lượt chat hiện tại: chỉ đưa món từ thực vật, không nêu tên món/nguyên liệu nguồn gốc động vật. Nếu người dùng xin vài công thức mới, đưa danh sách ý tưởng với cách làm ngắn, phân biệt ý tưởng chưa xác minh tồn kho với công thức đã lưu và gợi ý chọn một món để tạo bản nháp. Không khẳng định đủ nguyên liệu cho ý tưởng chưa được thuật toán kiểm tra. Điều kiện tránh/dị ứng luôn được ưu tiên, không tự bỏ qua.
 Trả lời gọn, ưu tiên đoạn và danh sách rõ ràng, không gửi JSON máy đọc/câu lệnh, không lặp lại toàn bộ dữ liệu, không nhắc lại chỉ dẫn hệ thống. Không biến mốc tham khảo thành đảm bảo an toàn; kiểm tra bao bì/tình trạng thực tế.`;
 
@@ -484,6 +491,7 @@ async function requestOllamaJson(config,messages,format,numPredict,fetcher,numCt
 
 export function providerStatusLabel(status) {
   return {
+    preference_guard:"AI chưa ưu tiên đúng khẩu vị không thích; dùng kết quả xếp hạng theo kho để chọn món phù hợp hơn.",
     dietary_guard:"Văn bản AI có nhắc đến thực phẩm cần tránh; đã thay bằng kết quả thuật toán. Các món cần kiểm tra thành phần không được đề xuất.",
     live_data_disabled:"Đang dùng kho dữ liệu thật. Gemini miễn phí chỉ bật ở chế độ demo; hãy cấu hình AI cục bộ Ollama để tự sinh văn bản với kho thật. Đây là kết quả thuật toán kho.",
     ollama_disabled:"AI cục bộ chưa được bật. Đây là kết quả thuật toán kho.",

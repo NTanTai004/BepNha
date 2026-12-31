@@ -2456,3 +2456,15 @@ details > summary {
   .assistant-footer { margin-top:5px; font-size:10px; }
 }
 @media(prefers-reduced-motion:reduce) { .assistant-dots i { animation:none; } .assistant-prompt { transition:none; } }
+
+/* Independent public recipe search control; wraps safely on phones. */
+.assistant-context { flex-wrap: wrap; }
+.assistant-source select { max-width: 112px; min-height: 36px; background:#eef2e8; border:1px solid #dce6d6; border-radius:99px; color:var(--green); font-weight:650; font-size:12px; padding:5px 8px; }
+.assistant-web-note { display:block; margin:0 0 6px; font-size:11px; color:#615a4b; }
+.assistant-web-recipes { margin-top:9px; }
+.assistant-web-recipes a { overflow-wrap:anywhere; color:var(--green); font-weight:650; text-decoration:underline; }
+.assistant-web-recipes li { font-size:13px; }
+@media(max-width: 760px){.assistant-source select { min-height:44px; font-size:16px; max-width:124px; }}
+
+.assistant-source { display:inline-flex; align-items:center; gap:4px; min-width:0; }
+.assistant-source-label { color:#7a715f; font-size:11px; }

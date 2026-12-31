@@ -3,7 +3,7 @@ import {Sparkles,Trash2,Info,CalendarDays} from "lucide-react";
 import type {PageProps} from "./main";
 import {today,plusDays,dayLabel,slotNames,goals,number,type Row} from "./api";
 import {Modal,Field,Result,useAction,useResource} from "./ui";
-import {DietaryPicker,DietaryResult,type DietaryGroup} from "./dietary";
+import {DietaryPicker,DietaryResult,PreferenceFit,type DietaryGroup} from "./dietary";
 
 const slots=Object.keys(slotNames);
 type Preset="tonight"|"tomorrow"|"day"|"week"|"custom";
@@ -147,9 +147,10 @@ export function PlanAssist(p: PageProps & {
         {!edited&&available[s.availability]&&<><span className={"pill "+available[s.availability][1]}>{available[s.availability][0]}</span>
           {!!s.shortage_items?.length&&<small className="muted">Thiếu dự kiến: {s.shortage_items.map((f:Row)=>number(f.shortage)+" "+f.unit_symbol+" "+f.food_name).join("; ")}</small>}
         </>}
+        <PreferenceFit data={s}/>
         <Field label={"Món cho bữa gợi ý "+(i+1)}>
-          <select value={s.recipe_id} disabled={a.busy} onChange={e=>{const item=result?.recipe_options.find((x:Row)=>x.id===e.target.value);if(item)edit(i,{recipe_id:item.id,name:item.name});}}>
-            {(result?.recipe_options??[]).map((r:Row)=><option key={r.id} value={r.id}>{r.name}</option>)}
+          <select value={s.recipe_id} disabled={a.busy} onChange={e=>{const item=result?.recipe_options.find((x:Row)=>x.id===e.target.value);if(item)edit(i,{recipe_id:item.id,name:item.name,dislikedFoodNames:item.dislikedFoodNames,likedFoodNames:item.likedFoodNames});}}>
+            {(result?.recipe_options??[]).map((r:Row)=><option key={r.id} value={r.id}>{r.name}{r.dislikedFoodNames?.length?" · có nguyên liệu không thích":""}</option>)}
           </select>
         </Field>
         <div className="form-grid">

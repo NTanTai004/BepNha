@@ -1,5 +1,6 @@
 export type Row = Record<string, any>;
 export type Config = {
+  recipeWebEnabled?: boolean;
   authLocalRelay?: boolean;
   supabaseUrl: string | null;
   anonKey: string | null;

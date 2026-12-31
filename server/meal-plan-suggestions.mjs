@@ -3,6 +3,7 @@
 import {all} from "./db.mjs";
 import {HttpError} from "./validation.mjs";
 import {loadSuggestionInputs,scoreRecipes,eligibleLotOn,fefoOrder} from "./recommendations.mjs";
+import {comparePreferenceTier} from "./personalization.mjs";
 export const planSlots=["breakfast","lunch","dinner"];
 const round=n=>Math.round(n*1e6)/1e6;
 export const addCalendarDays=(day,days)=>{
@@ -73,13 +74,14 @@ export async function suggestMealPlan(c,space,actor,request){
         consideredExisting.add(e.entry_id);
       }
       const scored=scoreRecipes(recipes,data.ingredients,lots,data.prefs,goal,servings,maxMinutes,day,{
-        dietaryGroups:data.groups,steps:data.steps,temporaryFoods:data.temporaryFoods
+        dietaryGroups:data.groups,steps:data.steps,temporaryFoods:data.temporaryFoods,dinerCount:data.activeUsers.length
       });
       dietResult??=scored;
       const ranked=scored.ranked.filter(r=>r.ingredients.every(i=>Number.isFinite(i.required)&&i.required>0));
-      for(const r of ranked)options.set(r.id,{id:r.id,name:r.name});
+      for(const r of ranked)options.set(r.id,{id:r.id,name:r.name,dislikedFoodNames:r.dislikedFoodNames,likedFoodNames:r.likedFoodNames});
       const sorted=[...ranked].sort((a,b)=>
         availabilityOrder[a.availability]-availabilityOrder[b.availability]||
+        comparePreferenceTier(a,b)||
         (b.score-8*(uses.get(b.id)??0))-(a.score-8*(uses.get(a.id)??0))||
         a.name.localeCompare(b.name,"vi")||a.id.localeCompare(b.id)
       );
@@ -90,6 +92,7 @@ export async function suggestMealPlan(c,space,actor,request){
       }
       entries.push({
         recipe_id:recipe.id,name:recipe.name,meal_on:day,slot,servings,availability:recipe.availability,
+        dislikedFoodNames:recipe.dislikedFoodNames,likedFoodNames:recipe.likedFoodNames,
         shortage_items:recipe.ingredients.filter(i=>!i.optional&&i.shortage>0).map(i=>({
           food_name:i.food_name,unit_symbol:i.unit_symbol,required:i.required,available:i.available,shortage:i.shortage
         })),
@@ -105,6 +108,7 @@ export async function suggestMealPlan(c,space,actor,request){
     goal,servings,requested_slots:days*selected.size,entries,unfilled,
     recipe_options:[...options.values()].sort((a,b)=>a.name.localeCompare(b.name,"vi")),
     dietaryGroups:dietResult?.dietaryGroups??data.groups,
+    savedPreferences:dietResult?.savedPreferences,
     excludedCount:dietResult?.excludedCount??0,needsReview:dietResult?.needsReview??[],
     temporaryFoodNames:dietResult?.temporaryFoodNames??[],
     dinerIds:data.activeUsers.filter(id=>id!==actor),

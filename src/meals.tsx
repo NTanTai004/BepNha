@@ -1,4 +1,4 @@
-import {DietaryPicker,DietaryResult,type DietaryGroup} from "./dietary";
+import {DietaryPicker,DietaryResult,PreferenceFit,type DietaryGroup} from "./dietary";
 import { useState, useRef, useEffect } from "react";
 import {
   ChefHat,
@@ -104,6 +104,7 @@ export function Recipes(p: PageProps) {
           <div className="meter">
             <span style={{ width: r.score + "%" }} />
           </div>
+          <PreferenceFit data={r}/>
           {goal === "budget" && (
             <p className="muted">
               {r.priceKnown

@@ -4,6 +4,7 @@ for (const path of [".env", ".env.database", ".env.local"])
   dotenv.config({ path, quiet: true });
 export function getConfig() {
   return {
+    recipeWebEnabled: process.env.RECIPE_WEB_ENABLED !== "0",
     authLocalRelay: process.env.AUTH_LOCAL_RELAY === "1",
     port: Number(process.env.PORT ?? 3000),
     host: process.env.HOST ?? "127.0.0.1",

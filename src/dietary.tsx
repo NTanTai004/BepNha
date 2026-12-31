@@ -17,8 +17,17 @@ export function DietaryResult({data}:{data:Record<string,any>}){
   const review:Record<string,any>[]=data.needsReview??data.dietary_review??[];
   const temporary:string[]=data.temporaryFoodNames??data.temporary_food_names??[];
   const excluded=data.excludedCount??data.dietary_excluded_count??0;
-  if(!groups.length&&!review.length&&!excluded&&!temporary.length)return null;
+  const saved=data.savedPreferences??data.saved_preferences;
+  const hasSaved=!!saved&&(saved.excluded?.length||saved.disliked?.length||saved.liked?.length);
+  if(!groups.length&&!review.length&&!excluded&&!temporary.length&&!hasSaved)return null;
   return <div className="notice stack" role="status">
+    {hasSaved&&<div className="stack">
+      <b>Khẩu vị đã lưu · {saved.dinerCount} người ăn</b>
+      {!!saved.excluded?.length&&<small><b>Cần tránh / dị ứng (đã loại):</b> {saved.excluded.join(", ")}</small>}
+      {!!saved.disliked?.length&&<small><b>Không thích (ưu tiên món khác):</b> {saved.disliked.join(", ")}</small>}
+      {!!saved.liked?.length&&<small><b>Ưa thích:</b> {saved.liked.join(", ")}</small>}
+      <small>Tổng hợp điều kiện từ bạn và người cùng ăn được chọn, không hiện sở thích riêng theo từng người. Không thích không phải dị ứng.</small>
+    </div>}
     {groups.length>0&&<div><b>Điều kiện đã áp dụng</b><div className="pills">{groups.map(g=><span key={g} className="pill neutral">{GROUP_LABELS[g]}</span>)}</div></div>}
     {temporary.length>0&&<small>Tránh thêm lượt này: {temporary.join(", ")}</small>}
     {excluded>0&&<small>Đã loại {excluded} công thức có nguyên liệu đã khai báo cần tránh.</small>}
@@ -26,4 +35,12 @@ export function DietaryResult({data}:{data:Record<string,any>}){
     <small>Các công thức được xếp hạng không có điều kiện kiêng được phát hiện trong dữ liệu đã khai báo.</small>
     <small>Không phát hiện theo dữ liệu công thức không đồng nghĩa an toàn dị ứng. Kiểm tra nhãn và thành phần thực tế.</small>
   </div>;
+}
+
+/** Soft preferences are warnings, not allergy gates. A disliked recipe may
+ * remain selectable when there is no equally available preferred meal. */
+export function PreferenceFit({data}:{data:Record<string,any>}){
+  const disliked:string[]=data.dislikedFoodNames??[], liked:string[]=data.likedFoodNames??[];
+  return disliked.length?<small className="danger-text">Lựa chọn phụ · có nguyên liệu không thích: {disliked.join(", ")}</small>:
+    liked.length?<small className="muted">Có nguyên liệu ưa thích: {liked.join(", ")}</small>:null;
 }

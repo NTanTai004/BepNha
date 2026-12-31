@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo Bep Nha v1.6 - khoi dong ban thuc
+echo Bep Nha v1.7 - khoi dong ban thuc
 echo Thu muc: %CD%
 if not exist package.json goto fail
 if not exist .env goto fail

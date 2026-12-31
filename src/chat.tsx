@@ -1,4 +1,4 @@
-import {DietaryPicker,DietaryResult,type DietaryGroup} from "./dietary";
+import {DietaryPicker,DietaryResult,PreferenceFit,type DietaryGroup} from "./dietary";
 import {parseDietaryRestrictions,parseExactFoodRestrictions} from "../shared/dietary.mjs";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
@@ -881,6 +881,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     [schedule, setSchedule] = useState<Row | null>(null),
     [reviewRecipe,setReviewRecipe]=useState<{messageId:string;draft:Row;dinerIds?:string[]}|null>(null),
     [savedDrafts,setSavedDrafts]=useState<Record<string,Row>>({}),
+    [recipeSource,setRecipeSource]=useState<"auto"|"pantry"|"web">("auto"),
     [filtersOpen,setFiltersOpen]=useState(false),
     [pending,setPending]=useState<string|null>(null),
     [copied,setCopied]=useState(""),
@@ -964,7 +965,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     const sent=await a.run(async()=>{
       const cid=conv||(await create(question));
       const body={
-        content:question,goal,servings,maxMinutes:maxMinutes?Number(maxMinutes):undefined,
+        content:question,goal,servings,maxMinutes:maxMinutes?Number(maxMinutes):undefined,recipe_source:recipeSource,
         allow_provider:auto,synthetic_data:auto&&provider==="gemini",dietaryGroups:turnGroups,memberIds,
         ...(dietCatalog.value?{temporaryFoodIds:turnFoods}:{}),
       };
@@ -992,6 +993,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     {icon:<ShoppingBasket/>,title:"Nấu không cần đi chợ",detail:"Tận dụng thực phẩm sẵn có",prompt:"Gợi ý món đủ nguyên liệu trong kho",goal:"no_purchase"},
     {icon:<Clock/>,title:"Dùng trước khi hết hạn",detail:"Ưu tiên nguyên liệu cần dùng sớm",prompt:"Tìm tất cả nguyên liệu sắp hết hạn và đề xuất món ăn phù hợp để dùng chúng trước khi hết hạn.",goal:"use_soon"},
     {icon:<Sparkles/>,title:"Lập thực đơn",detail:"Chuẩn bị cho những ngày tới",prompt:"Thực đơn tuần này cần mua thêm những nguyên liệu nào?"},
+    ...(config.recipeWebEnabled!==false?[{icon:<ChefHat/>,title:"Khám phá trên Internet",detail:"Tìm món mới ngoài kho, kèm nguồn",prompt:"Gợi ý vài công thức mới ngoài kho trên Internet."}]:[]),
     ...(space.role!=="viewer"?[{icon:<ChefHat/>,title:"Tạo công thức mới",detail:"AI tạo bản nháp để bạn kiểm tra và lưu",prompt:"Tạo công thức mới từ nguyên liệu trong kho cho 2 phần."}]:[]),
   ];
   if(reviewRecipe)return <RecipeForm {...p} initialDraft={reviewRecipe.draft}
@@ -1044,18 +1046,29 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
             <span className="assistant-eyebrow">BẾP NHÀ · TRỢ LÝ CỦA BẠN</span>
             <h3>Chào bạn, hôm nay mình ăn gì nhé?</h3>
             <p>Hỏi mình về món ăn, cách nấu, nguyên liệu còn trong kho hoặc lên thực đơn cho cả nhà.</p>
-            <div className="assistant-prompts">{suggestions.map(item=><button key={item.title} className="assistant-prompt" onClick={()=>{updateText(item.prompt);if(item.goal)setGoal(item.goal);composer.current?.focus();}}><span className="assistant-prompt-icon">{item.icon}</span><span><b>{item.title}</b><small>{item.detail}</small></span><ArrowUp size={15} className="assistant-prompt-arrow"/></button>)}</div>
+            <div className="assistant-prompts">{suggestions.map(item=><button key={item.title} className="assistant-prompt" onClick={()=>{updateText(item.prompt);if(item.goal)setGoal(item.goal);setRecipeSource(item.title==="Khám phá trên Internet"?"web":"auto");composer.current?.focus();}}><span className="assistant-prompt-icon">{item.icon}</span><span><b>{item.title}</b><small>{item.detail}</small></span><ArrowUp size={15} className="assistant-prompt-arrow"/></button>)}</div>
           </div>
         ):(
           <>{[...visible].reverse().map(m=>{
-            const own=m.role==="user", gemini=m.structured_result?.provider==="gemini", local=m.structured_result?.provider==="ollama", guide=m.structured_result?.provider==="guide";
+            const own=m.role==="user", gemini=m.structured_result?.provider==="gemini", local=m.structured_result?.provider==="ollama", guide=m.structured_result?.provider==="guide", web=m.structured_result?.provider==="web";
             return <div className={"message-row assistant-message "+(own?"own":"")} key={m.id}>
               {!own&&<div className="assistant-avatar"><Sparkles size={17}/></div>}
               <div className="message-wrap">
-                <span className="message-meta">{own?"Bạn":guide?"Hướng dẫn Bếp Nhà":gemini?"Gemini · gợi ý tham khảo":local?"AI cục bộ · gợi ý tham khảo":m.structured_result?.requested_provider==="ollama"?"Thuật toán kho · không phải AI cục bộ":"Thuật toán kho · không phải Gemini"}</span>
+                <span className="message-meta">{own?"Bạn":guide?"Hướng dẫn Bếp Nhà":web?(m.structured_result?.web_translated?"Nguồn Internet · AI cục bộ":"Nguồn Internet · TheMealDB"):gemini?"Gemini · gợi ý tham khảo":local?"AI cục bộ · gợi ý tham khảo":m.structured_result?.requested_provider==="ollama"?"Thuật toán kho · không phải AI cục bộ":"Thuật toán kho · không phải Gemini"}</span>
                 <div className="bubble">
                   {own?<p>{m.content}</p>:<AssistantText content={m.content}/>}
                   {!own&&(gemini||local)&&<small className="assistant-caution">AI có thể trả lời sai. Kiểm tra nguyên liệu và nhãn thực tế.</small>}
+                  {!own&&web&&Array.isArray(m.structured_result?.web_recipes)&&m.structured_result.web_recipes.length>0&&<div className="assistant-web-recipes stack" aria-label="Công thức Internet">
+                    {m.structured_result.web_recipes.filter((r:Row)=>/^https:\/\/www\.themealdb\.com\/meal\/\d{4,10}$/.test(String(r.source_url))).map((r:Row)=><section className="line-editor stack" key={r.id}>
+                      <b>{r.title_vi||r.title}</b>
+                      {r.title_vi&&r.title_vi!==r.title&&<small className="muted">{r.title}</small>}
+                      {r.brief_vi&&<p>{r.brief_vi}</p>}
+                      <PreferenceFit data={r}/>
+                      <small>{[r.area,r.category].filter(Boolean).join(" · ")}</small>
+                      <details><summary>Xem nguyên liệu theo nguồn</summary><ul>{(r.ingredients??[]).map((i:Row,index:number)=><li key={index}>{i.name}{i.measure?" — "+i.measure:""}</li>)}</ul></details>
+                      <a className="link" href={r.source_url} target="_blank" rel="noopener noreferrer">Mở công thức gốc tại TheMealDB ↗</a>
+                    </section>)}
+                  </div>}
                   {!own&&m.structured_result?.recipe_draft&&<section className="line-editor stack" aria-label="Bản nháp công thức AI">
                     <b>{m.structured_result.recipe_draft.name}</b>
                     <small>{m.structured_result.recipe_draft.base_servings} phần · {m.structured_result.recipe_draft.cook_minutes} phút</small>
@@ -1083,9 +1096,11 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       </div>
       <div className="assistant-compose">
         <div className="assistant-context">
+          <label className="assistant-source"><span className="assistant-source-label">Nguồn:</span><select aria-label="Nguồn gợi ý" value={recipeSource} disabled={a.busy} onChange={e=>setRecipeSource(e.target.value as "auto"|"pantry"|"web")}><option value="auto">Tự động</option><option value="pantry">Theo kho</option><option value="web" disabled={config.recipeWebEnabled===false}>Internet</option></select></label>
           <button type="button" className={"assistant-filter "+(filtersOpen?"active":"")} aria-expanded={filtersOpen} aria-controls="assistant-filters" onClick={()=>setFiltersOpen(v=>!v)} disabled={a.busy}><SlidersHorizontal size={16}/> Điều kiện nấu <ChevronDown size={15}/></button>
           <span className="assistant-context-summary">{servings} phần {maxMinutes?"· "+maxMinutes+" phút":""}{turnGroups.length+turnFoods.length>0?" · "+(turnGroups.length+turnFoods.length)+" điều kiện kiêng":""}</span>
         </div>
+        {recipeSource==="web"&&<small className="assistant-web-note">Tìm công thức Internet theo từ khóa món ăn, không gửi kho hoặc thông tin tài khoản. Chưa kiểm tra lượng tồn.</small>}
         {filtersOpen&&<div className="assistant-filters" id="assistant-filters">
           <div className="assistant-filter-grid">
             <Field label="Mục tiêu của bạn"><select value={goal} onChange={e=>setGoal(e.target.value)}>{goals.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
