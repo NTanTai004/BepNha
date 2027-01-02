@@ -41,6 +41,16 @@ try{
  assert.equal(await review.getByLabel('Tên món',{exact:true}).inputValue(),'Canh khoai tây');
  assert.equal(await review.getByLabel('Khẩu phần gốc',{exact:true}).inputValue(),'2');
  assert.deepEqual(await api(p+'/recipes'),beforeR);assert.deepEqual(await api(p+'/inventory'),beforeStock);
+ assert.equal(await review.getByLabel('Tên thực phẩm mới',{exact:true}).inputValue(),'Khoai tây');
+ assert.equal(await review.getByLabel('Đơn vị cơ sở thực phẩm mới',{exact:true}).inputValue(),cat.units.find(u=>u.symbol==='g').id);
+ assert.deepEqual(await api(p+'/catalog'),cat,'preview never creates catalog food');
+ await review.getByRole('button',{name:'Lưu công thức',exact:true}).tap();
+ await review.waitFor({state:'hidden'});
+ const saved=(await api(p+'/recipes')).find(r=>r.name==='Canh khoai tây'&&!beforeR.some(b=>b.id===r.id));assert(saved);
+ const newCat=await api(p+'/catalog'),potato=newCat.foods.find(f=>f.name==='Khoai tây');assert(potato);
+ const detail=await api(p+'/recipes/'+saved.id);assert(detail.ingredients.some(i=>i.food_id===potato.id&&Number(i.quantity_base)===200));
+ assert.deepEqual(await api(p+'/inventory'),beforeStock,'saving recipe must not stock food');
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));assert.deepEqual(errors,[]);
+ console.log('PASS V110.1-UI: new ingredient prefilled on mobile, saved with exact quantity, stock unchanged');
  console.log('PASS V19-UI-01 three consecutive user prompts, 9 individual drafts, no unrelated pantry cards; mobile review does not auto-save');
 }finally{await browser?.close();await new Promise(r=>server.close(r));await db.close()}

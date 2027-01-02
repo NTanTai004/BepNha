@@ -2,7 +2,9 @@
 
 **Xây dựng ứng dụng website quản lý thực phẩm và hỗ trợ đề xuất thực đơn thông minh**
 
-**Phiên bản 1.10.0** · Tiếng Việt · Web responsive/PWA · React + Node.js + PostgreSQL
+**Phiên bản 1.10.1** · Tiếng Việt · Web responsive/PWA · React + Node.js + PostgreSQL
+
+Bản 1.10.1: khi lưu công thức có nguyên liệu chưa có trong danh mục, bạn có thể kiểm tra tên, nhóm, lượng và đơn vị rồi tạo ngay trong công thức. Việc này không làm tăng tồn kho; chỉ nhập thực phẩm hoặc xác nhận mua mới tăng tồn kho.
 
 Bếp Nhà là đồ án phát triển ứng dụng cho cá nhân và hộ gia đình nhằm quản lý thực phẩm đang có, giảm lãng phí do quên hạn sử dụng, lựa chọn món phù hợp với nguyên liệu và điều kiện nấu của lượt này, tổ chức thực đơn và mua sắm. Các thành viên có thể cùng dùng một kho và nhắn tin trong nhóm, trong khi hội thoại AI của mỗi tài khoản vẫn riêng biệt.
 
@@ -80,7 +82,7 @@ npm.cmd ci
 npm.cmd run build
 ```
 
-Hai lệnh Test-Path phải trả `True` và phiên bản báo `1.10.0`. Lần sau không cần cài/build lại nếu mã nguồn và dependencies không đổi. Trên Linux/macOS dùng `npm` thay cho `npm.cmd`.
+Hai lệnh Test-Path phải trả `True` và phiên bản báo `1.10.1`. Lần sau không cần cài/build lại nếu mã nguồn và dependencies không đổi. Trên Linux/macOS dùng `npm` thay cho `npm.cmd`.
 
 ## 4. Cách 1 — Chạy demo độc lập (khuyến nghị giảng viên)
 

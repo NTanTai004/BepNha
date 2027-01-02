@@ -398,6 +398,7 @@ function RecipeDetails({
 type RecipeLine = {
   key:string; food_id:string; quantity_input:string; input_unit_id:string; optional:boolean;
   raw?:string; warning?:string; suggestedName?:string;
+  createNew?:boolean; newName?:string; newCategory?:string; newUnit?:string;
 };
 const emptyIngredient=():RecipeLine=>({key:crypto.randomUUID(),food_id:"",quantity_input:"",input_unit_id:"",optional:false});
 export function RecipeForm(
@@ -423,26 +424,30 @@ export function RecipeForm(
     [sourceUrl,setSourceUrl]=useState(initial?.recipe.source_url??(importedDraft?draft?.source_url:"")??""),
     [ings,setIngs]=useState<RecipeLine[]>(initial?initial.ingredients.map((i:Row)=>({
       ...emptyIngredient(),food_id:i.food_id,quantity_input:String(i.quantity_base),optional:!!i.optional
-    })):draft?.ingredients?.length?draft.ingredients.map((i:Row)=>({...emptyIngredient(),food_id:i.food_id??"",quantity_input:String(importedDraft?(i.quantity_input??""):(i.quantity_base??"")),input_unit_id:importedDraft?(i.input_unit_id??""):"",optional:!!i.optional,raw:i.raw,warning:i.warning,suggestedName:i.food_name})):[emptyIngredient()]),
+    })):draft?.ingredients?.length?draft.ingredients.map((i:Row)=>({...emptyIngredient(),food_id:i.food_id??"",quantity_input:String(importedDraft?(i.quantity_input??""):(i.quantity_base??"")),input_unit_id:importedDraft?(i.input_unit_id??""):"",optional:!!i.optional,raw:i.raw,warning:i.warning,suggestedName:i.food_name,createNew:!!(!i.food_id&&i.food_name&&i.quantity_input&&i.input_unit_id)})):[emptyIngredient()]),
     [steps,setSteps]=useState<string>(initial?initial.steps.map((i:Row)=>i.instruction).join("\n"):(draft?.steps??[]).join("\n")),
     [url,setUrl]=useState(""),
     [prompt,setPrompt]=useState(""),
     [draftConsent,setDraftConsent]=useState(false),
     [draftNotice,setDraftNotice]=useState(draft?.notice??""),
-    [newFood,setNewFood]=useState<{key:string;name:string;category:string;unit:string}|null>(null),
-    [extraFoods,setExtraFoods]=useState<(Row&{id:string;name:string})[]>([]),
     [batchIds,setBatchIds]=useState<string[]>([]),
     [batchQuery,setBatchQuery]=useState("");
-  const proposal=useAction(),a=useAction(),foodAction=useAction();
+  const proposal=useAction(),a=useAction();
   const draftProvider=p.config.chatProvider??(p.config.geminiEnabled?"gemini":null);
   const c=cat.value;
   // Existing recipe quantities are base amounts. Resolve unit IDs when catalog arrives.
   useEffect(()=>{
     if(c) setIngs(rows=>rows.map(i=>i.food_id&&!i.input_unit_id ? {...i,input_unit_id:c.foods.find(f=>f.id===i.food_id)?.base_unit_id??""}:i));
   },[c]);
-  const foods=c?[...c.foods,...extraFoods.filter(f=>!c.foods.some(k=>k.id===f.id))]:[];
+  const foods=c?.foods??[];
   const updateLine=(key:string,changes:Partial<RecipeLine>)=>setIngs(arr=>arr.map(x=>x.key===key?{...x,...changes}:x));
   const selectedFood=(i:RecipeLine)=>foods.find(f=>f.id===i.food_id);
+  const isNew=(i:RecipeLine)=>!i.food_id&&i.createNew===true;
+  const newDetails=(i:RecipeLine)=>{
+    const input=c?.units.find(u=>u.id===i.input_unit_id);
+    const base=c?.units.find(u=>u.id===i.input_unit_id&&Number(u.factor_to_base)===1)??c?.units.find(u=>u.dimension===input?.dimension&&Number(u.factor_to_base)===1);
+    return {name:i.newName??i.suggestedName?.slice(0,150)??"",category_id:i.newCategory??c?.categories.find(v=>v.name==="Khác")?.id??c?.categories[0]?.id??"",base_unit_id:i.newUnit??base?.id??""};
+  };
   const applyDraft=(d:Row,imported:boolean)=>{
     setName(d.name??"");
     setServings(d.base_servings==null?"":String(d.base_servings));
@@ -450,11 +455,11 @@ export function RecipeForm(
     setIngs(d.ingredients?.length?d.ingredients.map((i:Row)=>({
       ...emptyIngredient(),food_id:i.food_id??"",quantity_input:String(imported?(i.quantity_input??""):(i.quantity_base??"")),
       input_unit_id:imported?(i.input_unit_id??""):(foods.find(f=>f.id===i.food_id)?.base_unit_id??""),
-      optional:!!i.optional,raw:i.raw,suggestedName:i.food_name,warning:i.warning
+      optional:!!i.optional,raw:i.raw,suggestedName:i.food_name,warning:i.warning,createNew:!!(!i.food_id&&i.food_name&&i.quantity_input&&i.input_unit_id)
     })):[emptyIngredient()]);
-    setSteps((d.steps??[]).join("\n"));setSource(imported?"user":"ai");
+    setSteps((d.steps??[]).join("\n"));setSource(d.source==="ai"||!imported?"ai":"user");
     setSourceUrl(imported?(d.source_url??""):"");
-    setBatchIds([]);setNewFood(null);
+    setBatchIds([]);
     setDraftNotice(d.notice??"");
     setDraftConsent(false);
   };
@@ -466,12 +471,13 @@ export function RecipeForm(
       const apply=(e.nativeEvent as SubmitEvent).submitter?.getAttribute("data-apply")==="true";
       void (async()=>{
         const saved=await a.run(async()=>{
-          if(ings.some(i=>!i.food_id||!i.input_unit_id||!(Number(i.quantity_input)>0)))throw Error("Kiểm tra thực phẩm, đơn vị và lượng của từng nguyên liệu.");
-          if(new Set(ings.map(i=>i.food_id)).size!==ings.length)throw Error("Có nguyên liệu trùng. Hãy gộp lượng và giữ một dòng cho mỗi thực phẩm.");
+          if(ings.some(i=> (!i.food_id&&!isNew(i))||!i.input_unit_id||!(Number(i.quantity_input)>0)||(isNew(i)&&(!newDetails(i).name.trim()||!newDetails(i).category_id||!newDetails(i).base_unit_id))))throw Error("Kiểm tra thực phẩm, đơn vị và lượng của từng nguyên liệu.");
+          const existingIds=ings.filter(i=>i.food_id).map(i=>i.food_id);
+          if(new Set(existingIds).size!==existingIds.length)throw Error("Có nguyên liệu trùng. Hãy gộp lượng và giữ một dòng cho mỗi thực phẩm.");
           if(!ings.some(i=>!i.optional))throw Error("Công thức cần ít nhất một nguyên liệu bắt buộc.");
           return p.api(path+"/recipes"+(initial?"/"+initial.recipe.id:""),{method:initial?"PATCH":"POST",body:{
             name,base_servings:Number(servings),cook_minutes:Number(minutes),visibility,source,source_url:sourceUrl||null,
-            ingredients:ings.map(i=>({food_id:i.food_id,quantity_input:Number(i.quantity_input),input_unit_id:i.input_unit_id,optional:i.optional})),
+            ingredients:ings.map(i=>({...isNew(i)?{new_food:newDetails(i)}:{food_id:i.food_id},quantity_input:Number(i.quantity_input),input_unit_id:i.input_unit_id,optional:i.optional})),
             steps:steps.split("\n").map(s=>s.trim()).filter(Boolean)
           }});
         });
@@ -501,7 +507,7 @@ export function RecipeForm(
         <button type="button" className="btn secondary" disabled={proposal.busy||(draftProvider==="gemini"&&!draftConsent)||!prompt.trim()||Number(servings)<=0}
           onClick={()=>void proposal.run(async()=>{
             const d=await p.api(path+"/recipe-draft",{method:"POST",body:{prompt,goal:p.initialGoal??(p.me.preferences?.goal==="taste"?"use_soon":p.me.preferences?.goal??"use_soon"),servings:Number(servings),memberIds:p.selectedMembers??[],dietaryGroups:p.dietaryGroups,allow_provider:true,synthetic_data:draftProvider==="gemini"}});
-            applyDraft(d,false);
+            applyDraft({...d,source:"ai"},d.review_format==="ingredient_lines");
           },"Đã tạo bản nháp AI, chưa lưu dữ liệu.")}><Sparkles size={17}/> Tạo bản nháp AI</button>
       </section>}
       <Field label="Tên món"><input required maxLength={200} value={name} onChange={e=>setName(e.target.value)}/></Field>
@@ -516,6 +522,7 @@ export function RecipeForm(
       </Field>
       <Field label="Nguồn tham khảo (nếu có)"><input type="url" value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} maxLength={1000}/></Field>
       <h3>Nguyên liệu ({ings.length})</h3>
+      {ings.some(isNew)&&<div className="notice"><Info size={18}/> Nguyên liệu mới sẽ được thêm vào danh mục khi lưu công thức, không tự tăng tồn kho. Kiểm tra lại tên, nhóm, lượng và đơn vị.</div>}
       <details className="line-editor">
         <summary>Chọn nhiều nguyên liệu cùng lúc</summary>
         <Field label="Tìm nguyên liệu"><input value={batchQuery} onChange={e=>setBatchQuery(e.target.value)}/></Field>
@@ -529,37 +536,35 @@ export function RecipeForm(
         }}>Thêm {batchIds.length} nguyên liệu đã chọn</button>
       </details>
       {ings.map((i,j)=>{
-        const f=selectedFood(i),unitOptions=c.units.filter(u=>!f||u.dimension===f.dimension);
-        const baseUnit=f?c.units.find(u=>u.id===f.base_unit_id):undefined;
+        const f=selectedFood(i),creating=isNew(i),details=newDetails(i);
+        const baseUnit=f?c.units.find(u=>u.id===f.base_unit_id):creating?c.units.find(u=>u.id===details.base_unit_id):undefined;
+        const unitOptions=c.units.filter(u=>!baseUnit||u.dimension===baseUnit.dimension);
         const selectedUnit=c.units.find(u=>u.id===i.input_unit_id);
-        const validUnit=!!f&&!!selectedUnit&&f.dimension===selectedUnit.dimension;
+        const validUnit=!!selectedUnit&&(!baseUnit||baseUnit.dimension===selectedUnit.dimension);
         const baseAmount=validUnit&&baseUnit?Math.round(Number(i.quantity_input)*Number(selectedUnit?.factor_to_base)/Number(baseUnit.factor_to_base)*1e6)/1e6:null;
         return <section className="line-editor stack" key={i.key}>
-          <div className="row between"><b>Nguyên liệu {j+1}</b>{ings.length>1&&<button type="button" className="text-btn danger-text" onClick={()=>{setIngs(rows=>rows.filter(k=>k.key!==i.key));if(newFood?.key===i.key)setNewFood(null);}}>Xóa nguyên liệu</button>}</div>
+          <div className="row between"><b>Nguyên liệu {j+1}</b>{ings.length>1&&<button type="button" className="text-btn danger-text" onClick={()=>setIngs(rows=>rows.filter(k=>k.key!==i.key))}>Xóa nguyên liệu</button>}</div>
           {i.raw&&<small className="muted">Nguồn: {i.raw}</small>}
-          {i.warning&&<small className="danger-text">{i.warning}</small>}
-          <Field label="Thực phẩm">
+          {i.warning&&!creating&&<small className="danger-text">{i.warning}</small>}
+          {!creating&&<Field label="Thực phẩm">
             <select required value={i.food_id} onChange={e=>{
               const food=foods.find(f=>f.id===e.target.value);
-              updateLine(i.key,{food_id:e.target.value,input_unit_id:food&&selectedUnit&&selectedUnit.dimension===food.dimension?selectedUnit.id:food?.base_unit_id??"",warning:undefined});
+              updateLine(i.key,{food_id:e.target.value,createNew:false,input_unit_id:food&&selectedUnit&&selectedUnit.dimension===food.dimension?selectedUnit.id:food?.base_unit_id??"",warning:undefined});
             }}>
               <option value="">Chọn thực phẩm</option>
               {foods.filter(f=>f.id===i.food_id||!ings.some(k=>k.key!==i.key&&k.food_id===f.id)).map(f=><option key={f.id} value={f.id}>{f.name} ({f.unit_symbol})</option>)}
             </select>
-          </Field>
-          <button type="button" className="text-btn" onClick={()=>setNewFood({key:i.key,name:i.suggestedName?.slice(0,150)??"",category:c.categories.find(v=>v.name==="Khác")?.id??c.categories[0]?.id??"",unit:c.units.find(u=>u.id===i.input_unit_id&&Number(u.factor_to_base)===1)?.id??c.units.find(u=>u.dimension===selectedUnit?.dimension&&Number(u.factor_to_base)===1)?.id??""})}>Không thấy thực phẩm? Tạo mới</button>
-          {newFood?.key===i.key&&<div className="card stack">
-            <Field label="Tên thực phẩm mới"><input maxLength={150} value={newFood.name} onChange={e=>setNewFood({...newFood,name:e.target.value})}/></Field>
-            <Field label="Nhóm thực phẩm"><select value={newFood.category} onChange={e=>setNewFood({...newFood,category:e.target.value})}>{c.categories.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></Field>
-            <Field label="Đơn vị cơ sở thực phẩm mới"><select value={newFood.unit} onChange={e=>setNewFood({...newFood,unit:e.target.value})}><option value="">Chọn đơn vị</option>{c.units.filter(v=>Number(v.factor_to_base)===1).map(v=><option key={v.id} value={v.id}>{v.symbol}</option>)}</select></Field>
-            <Result error={foodAction.error} success={foodAction.success}/>
-            <div className="button-row"><button type="button" className="btn primary" disabled={!newFood.name.trim()||!newFood.unit||!newFood.category||foodAction.busy} onClick={()=>void foodAction.run(async()=>{
-              const unit=c.units.find(u=>u.id===newFood.unit)!;
-              const created=await p.api(path+"/foods",{method:"POST",body:{name:newFood.name,category_id:newFood.category,base_unit_id:newFood.unit}});
-              const food={...created,id:created.id,name:newFood.name,base_unit_id:unit.id,dimension:unit.dimension,unit_symbol:unit.symbol};
-              setExtraFoods(rows=>[...rows,food]);updateLine(i.key,{food_id:food.id,input_unit_id:selectedUnit&&selectedUnit.dimension===food.dimension?selectedUnit.id:unit.id,warning:undefined});
-              setNewFood(null);cat.refresh();
-            })}>Thêm và chọn thực phẩm</button><button type="button" className="btn secondary" onClick={()=>setNewFood(null)}>Hủy</button></div>
+          </Field>}
+          {!creating&&<button type="button" className="text-btn" onClick={()=>updateLine(i.key,{food_id:"",createNew:true})}>Không thấy thực phẩm? Tạo mới</button>}
+          {creating&&<div className="card stack">
+            <b>Nguyên liệu mới (chưa có tồn kho)</b>
+            <Field label="Tên thực phẩm mới"><input required maxLength={150} value={details.name} onChange={e=>updateLine(i.key,{newName:e.target.value})}/></Field>
+            <Field label="Nhóm thực phẩm"><select required value={details.category_id} onChange={e=>updateLine(i.key,{newCategory:e.target.value})}>{c.categories.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></Field>
+            <Field label="Đơn vị cơ sở thực phẩm mới"><select required value={details.base_unit_id} onChange={e=>{
+              const unit=c.units.find(u=>u.id===e.target.value);
+              updateLine(i.key,{newUnit:e.target.value,input_unit_id:unit&&selectedUnit?.dimension===unit.dimension?selectedUnit.id:unit?.id??""});
+            }}><option value="">Chọn đơn vị</option>{c.units.filter(v=>Number(v.factor_to_base)===1).map(v=><option key={v.id} value={v.id}>{v.symbol}</option>)}</select></Field>
+            <button type="button" className="text-btn" onClick={()=>updateLine(i.key,{createNew:false})}>Chọn thực phẩm có sẵn thay thế</button>
           </div>}
           <div className="form-grid">
             <Field label={i.input_unit_id===baseUnit?.id?"Lượng theo đơn vị cơ sở "+(f?.unit_symbol??""):"Lượng nguyên liệu"}>
@@ -576,8 +581,8 @@ export function RecipeForm(
       <Result error={a.error} success={a.success}/>
       {!canApply&&<p className="muted">Công thức riêng tư không thể lên lịch trong kho chung. Chọn “Cùng kho” nếu muốn dùng cho thực đơn nhóm.</p>}
       <div className="button-row">
-        <button className="btn primary" disabled={a.busy||proposal.busy||!!newFood}>Lưu công thức</button>
-        <button className="btn secondary" type="submit" data-apply="true" disabled={a.busy||proposal.busy||!!newFood||!canApply}><CalendarDays size={17}/> Lưu và lên món</button>
+        <button className="btn primary" disabled={a.busy||proposal.busy}>Lưu công thức</button>
+        <button className="btn secondary" type="submit" data-apply="true" disabled={a.busy||proposal.busy||!canApply}><CalendarDays size={17}/> Lưu và lên món</button>
       </div>
     </form>}
   </Modal>;

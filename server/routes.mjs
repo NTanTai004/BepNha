@@ -74,12 +74,13 @@ const scopedRecipe = async (c, space, actor, recipe) =>
 // A recipe is saved as a reviewed, complete structured record. Quantities may
 // use the base unit (legacy clients) or an explicitly selected compatible unit.
 const recipeIngredientZ = z.object({
-  food_id: uuid,
+  food_id: uuid.optional(),
+  new_food: z.object({name:text(150),category_id:uuid,base_unit_id:uuid}).strict().optional(),
   quantity_base: qty.optional(),
   quantity_input: qty.optional(),
   input_unit_id: uuid.optional(),
   optional: B.default(false),
-}).refine(i => i.quantity_base !== undefined ? i.quantity_input === undefined && i.input_unit_id === undefined :
+}).refine(i => Boolean(i.food_id)!==Boolean(i.new_food), "Chọn thực phẩm có sẵn hoặc xác nhận thực phẩm mới").refine(i => i.quantity_base !== undefined ? i.quantity_input === undefined && i.input_unit_id === undefined :
   i.quantity_input !== undefined && i.input_unit_id !== undefined, "Chọn lượng và đơn vị hợp lệ");
 const recipeZ = z.object({
   name: text(200),
@@ -92,11 +93,26 @@ const recipeZ = z.object({
   ingredients: z.array(recipeIngredientZ).min(1).max(50),
   steps: z.array(text(1500)).min(1).max(50),
 });
-async function validatedRecipe(c, space, b) {
+// Register catalog entries only on explicit recipe save, under the same space
+// lock and transaction as the recipe. No inventory lots or movements created.
+async function resolveRecipeFood(c,space,actor,i) {
+  if(i.food_id)return i.food_id;
+  const f=i.new_food;
+  const unit=must(await one(c,"SELECT id,dimension FROM units WHERE id=$1 AND active AND factor_to_base=1",[f.base_unit_id]),422,"Chọn đơn vị cơ sở hợp lệ cho "+f.name+".");
+  must(await one(c,"SELECT id FROM categories WHERE id=$1 AND active",[f.category_id]),422,"Chọn nhóm thực phẩm hợp lệ.");
+  const existing=await all(c,"SELECT f.id,f.active,u.dimension,u.active AS unit_active FROM foods f JOIN units u ON u.id=f.base_unit_id WHERE (f.space_id=$1 OR f.space_id IS NULL) AND lower(f.name)=lower($2) ORDER BY (f.space_id IS NULL),f.id",[space,f.name]);
+  const active=existing.filter(x=>x.active&&x.unit_active);
+  if(active.length>1)throw new HttpError(422,"Có nhiều thực phẩm tên "+f.name+". Hãy chọn đúng thực phẩm có sẵn.");
+  if(active.length===1){
+    if(active[0].dimension!==unit.dimension)throw new HttpError(422,"Thực phẩm "+f.name+" đã có nhưng đơn vị không phù hợp.");
+    return active[0].id;
+  }
+  if(existing.length)throw new HttpError(422,"Thực phẩm "+f.name+" đã ngừng sử dụng. Hãy chọn tên khác.");
+  return (await one(c,"INSERT INTO foods(space_id,created_by,category_id,base_unit_id,name) VALUES($1,$2,$3,$4,$5) RETURNING id",[space,actor,f.category_id,f.base_unit_id,f.name])).id;
+}
+async function validatedRecipe(c, space, actor, b) {
   if(!b.ingredients.some(i=>!i.optional))
     throw new HttpError(422,"Công thức cần ít nhất một nguyên liệu bắt buộc.");
-  if(new Set(b.ingredients.map(i=>i.food_id)).size!==b.ingredients.length)
-    throw new HttpError(422,"Mỗi nguyên liệu chỉ xuất hiện một lần. Hãy gộp lượng các dòng trùng.");
   let sourceUrl=null;
   if(b.source_url) {
     try{sourceUrl=publicRecipeUrl(b.source_url).href;}catch{
@@ -104,8 +120,16 @@ async function validatedRecipe(c, space, b) {
     }
   }
   const ingredients=[];
-  for(const i of b.ingredients)
-    ingredients.push({...i,quantity_base:await resolveMeasure(c,space,i,i.quantity_base)});
+  for(const i of b.ingredients){
+    const food_id=await resolveRecipeFood(c,space,actor,i);
+    if(ingredients.some(row=>row.food_id===food_id))
+      throw new HttpError(422,"Mỗi nguyên liệu chỉ xuất hiện một lần. Hãy gộp lượng các dòng trùng.");
+    // New-food rows must provide a measured compatible input unit; legacy IDs
+    // alone retain the historical base-quantity format.
+    if(i.new_food&&i.quantity_base!==undefined)throw new HttpError(422,"Chọn lượng và đơn vị cho thực phẩm mới.");
+    const row={...i,food_id};
+    ingredients.push({...row,quantity_base:await resolveMeasure(c,space,row,row.quantity_base)});
+  }
   return {...b,source_url:sourceUrl,ingredients};
 }
 async function resolveMeasure(c,space,i,quantity) {
@@ -915,7 +939,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
   router.post(
     "/spaces/:space/recipes",
     scoped(true, async (c, r, s) => {
-      const b=await validatedRecipe(c,s,schema(r,recipeZ));
+      const b=await validatedRecipe(c,s,actor(r),schema(r,recipeZ));
       const {id:recipe}=await one(c,
         "INSERT INTO recipes(space_id,created_by,name,visibility,source,source_url,validation_status,base_servings,cook_minutes) VALUES($1,$2,$3,$4,$5,$6,'draft',$7,$8) RETURNING id",
         [s,actor(r),b.name,b.visibility,b.source,b.source_url,b.base_servings,b.cook_minutes]);
@@ -928,7 +952,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
     scoped(true, async(c,r,s)=>{
       const recipe=id(r);
       must(await one(c,"SELECT id FROM recipes WHERE id=$1 AND space_id=$2 AND created_by=$3 AND visibility<>'public' AND validation_status='validated'",[recipe,s,actor(r)]));
-      const b=await validatedRecipe(c,s,schema(r,recipeZ));
+      const b=await validatedRecipe(c,s,actor(r),schema(r,recipeZ));
       await all(c,"UPDATE recipes SET name=$2,visibility=$3,source=$4,source_url=$5,base_servings=$6,cook_minutes=$7,validation_status='draft',updated_at=now() WHERE id=$1",
         [recipe,b.name,b.visibility,b.source,b.source_url,b.base_servings,b.cook_minutes]);
       await all(c,"DELETE FROM recipe_ingredients WHERE recipe_id=$1",[recipe]);
