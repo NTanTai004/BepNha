@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {createApp} from '../server/app.mjs';
 import {localDb} from '../server/db.mjs';
-import {recipeWorkflow,checkRecipeCoherence} from '../server/recipe-workflow.mjs';
+import {recipeWorkflow,checkRecipeCoherence,explicitServingCount} from '../server/recipe-workflow.mjs';
 const first='xin chào, giúp tôi tìm 3 công thức mới liên quan đến món canh và lập công thức cho tôi';
 const names='canh chua, canh rau củ, canh gà';
 const third='giúp tôi tìm các công thức mới';
@@ -23,6 +23,9 @@ test('Intent combines find + write, captures exact list, broad discovery; preser
  assert.equal(recipeWorkflow(first,{source:'pantry'}),null);
  assert.equal(recipeWorkflow(first,{goal:'no_purchase'}),null);
  assert.equal(recipeWorkflow('giúp tôi tạo công thức cho 3 món đó'),null);
+ const phrasing='Bạn viết giúp mình cách làm đậu hũ sốt nấm cho hai người nhé';
+ assert.deepEqual(recipeWorkflow(phrasing).names,['đậu hũ sốt nấm']);assert.equal(explicitServingCount(phrasing),2);
+ assert.equal(explicitServingCount('Tạo công thức bánh xèo cho 4 người'),4);
 });
 test('Exact three supplied screenshots replayed through real HTTP + private SQL; no stock mutation; three reviewable drafts even if provider returns wrong output',async t=>{
  const u={id:randomUUID(),email:'v19@example.test',token:'fixture-'+randomUUID(),email_confirmed_at:new Date().toISOString(),user_metadata:{display_name:'Fixture'}};
@@ -79,7 +82,7 @@ test('Ordinary non-food questions default to general conversation without stock 
   if(offline)throw Error('unavailable');
   if(url.endsWith('/api/tags'))return Response.json({models:[{name:model,model,digest:'a'.repeat(64),size:2500000000,details:{format:'gguf'}}]});
   const b=JSON.parse(options.body),msg=b.messages.at(-1).content;seen.push(msg);
-  const content=b.format.properties.recipes?{recipes:[{name:'Bánh xèo',cook_minutes:25,ingredients:['100 g Bột gạo','200 ml Nước','100 g Giá đỗ'],steps:['Pha bột gạo với nước.','Đổ bột vào chảo, thêm giá đỗ và làm chín.']}]}:
+  const content=b.format.properties.recipes?{recipes:[msg.includes('đậu hũ sốt nấm')?{name:'Đậu hũ sốt nấm',cook_minutes:20,ingredients:['200 g Đậu hũ','120 g Nấm','100 ml Nước'],steps:['Cắt đậu hũ và nấm.','Nấu nấm với nước, thêm đậu hũ đến chín.']}:{name:'Bánh xèo',cook_minutes:25,ingredients:['100 g Bột gạo','200 ml Nước','100 g Giá đỗ'],steps:['Pha bột gạo với nước.','Đổ bột vào chảo, thêm giá đỗ và làm chín.']}]}:
    {answer:'Bầu trời có màu xanh do ánh sáng xanh bị tán xạ mạnh hơn trong khí quyển.'};
   return Response.json({model,done:true,message:{role:'assistant',content:JSON.stringify(content)}});
  }};
@@ -94,6 +97,7 @@ test('Ordinary non-food questions default to general conversation without stock 
  assert.equal(other.structured_result.provider,'ollama');assert.equal(other.structured_result.topic_scope,'general_knowledge');assert.match(other.content,/tán xạ/);
  assert(!seen[0].includes('Sữa tươi')&&!seen[0].includes('"inventory"'));assert.deepEqual(other.structured_result.ranked,[]);
  const created=await ask('Tạo công thức bánh xèo');assert.equal(created.structured_result.intent,'recipe_workflow');assert.equal(created.structured_result.recipe_drafts[0].name,'Bánh xèo');assert(created.structured_result.recipe_drafts[0].ingredients.some(i=>!i.food_id));
+ const varied=await ask('Bạn viết giúp mình cách làm đậu hũ sốt nấm cho hai người nhé');assert.equal(varied.structured_result.recipe_drafts[0].name,'Đậu hũ sốt nấm');assert.equal(varied.structured_result.recipe_drafts[0].base_servings,2);
  offline=true;const no=await ask('Một câu hỏi hoàn toàn mới về vật lý');
  assert.equal(no.structured_result.provider_status,'ollama_unavailable');assert.match(no.content,/Xin lỗi, hiện mình chưa tìm được câu trả lời phù hợp/);assert.doesNotMatch(no.content,/Dựa trên kho|Thuật toán kho/);
 });
@@ -102,5 +106,7 @@ test('Quality checks reject model-produced incoherence not just wrong title',()=
  assert.equal(checkRecipeCoherence({name:'Canh chua dưa hấu',ingredients:['200 g dưa hấu','100 ml nước cốt dừa','50 g đường','100 ml nước lọc'],steps:['Đun nước với dưa hấu.','Thêm đường và nước cốt dừa.']},2),'soup_liquid_low');
  assert.equal(checkRecipeCoherence({name:'Canh chua dưa hấu',ingredients:['200 g dưa hấu','500 ml nước','50 g đường'],steps:['Đun nước với dưa hấu.','Thêm đường.']},2),'sour_component_missing');
  assert.equal(checkRecipeCoherence({name:'Canh rau củ',ingredients:['200 g cà rốt','500 ml nước','100 ml nước cốt dừa'],steps:['Cắt cà rốt.','Đun nước và nấu cà rốt.']},2),'ingredient_unused');
+ assert.equal(checkRecipeCoherence({...dishes[0],ingredients:["200 g Cà chua","20","500 ml nước"]},2),"ingredient_name_missing");
+ assert.equal(checkRecipeCoherence({...dishes[1],ingredients:["150 g Cà rốt","500 ml nước"]},2,{foods:[{name:"Khoai tây"},{name:"Cà rốt"}]}),"undeclared_ingredient");
  assert.equal(checkRecipeCoherence(dishes[0],2),null);
 });

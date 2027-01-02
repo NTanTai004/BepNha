@@ -14,6 +14,11 @@ const strongWeb=q=>/(?:^| )(?:internet|tren mang|tren web|kem nguon|co nguon|ngu
 const dishName=/^(?:canh|sup|chao|com|bun|pho|mi|my|ga|bo|heo|lon|ca|tom|trung|dau hu|dau phu|rau|salad|banh|nem|goi|thit|mon)\b/;
 const isDish=x=>{const n=plain(x);return dishName.test(n)&&!/^(?:goi y|mon gi|mon nao|mon thu|mon so|mon do|mon nay|mon an nao|mon an gi|mon an toi|mon an sang|mon an trua|mon an hom nay|mon an phu hop|mon an ngon|mon an moi)(?: |$)/.test(n);};
 const splitNames=q=>String(q).split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
+const numberWords={mot:1,hai:2,ba:3,bon:4,tu:4,nam:5,sau:6,bay:7,tam:8,chin:9,muoi:10};
+export function explicitServingCount(question){
+ const m=plain(question).match(/(?:^| )(?:cho|danh cho) (\d{1,3}|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi) (?:phan|nguoi|suat)(?: |$)/);
+ const n=m&&(Number(m[1])||numberWords[m[1]]);return n>=1&&n<=100?n:null;
+}
 function countFor(n){const m=n.match(/(?:^| )(\d{1,2}|hai|ba|bon|nam|vai|mot so) (?:cong thuc|mon)(?: |$)/);return m?Number(m[1])||({hai:2,ba:3,bon:4,nam:5,vai:3,'mot so':3}[m[1]]):3;}
 export function recipeWorkflow(question,{prior,source='auto',goal='taste'}={}){
  const n=plain(question),meta=prior?.structured_result??{},parts=splitNames(question);
@@ -34,10 +39,13 @@ export function recipeWorkflow(question,{prior,source='auto',goal='taste'}={}){
  // A named recipe is not limited to registered food IDs. For discovery,
  // keep verified public search when the name is known by that provider;
  // otherwise a clearly labelled local draft still answers the request.
- const tail=String(question).match(/công thức\s+(?:mới\s+)?(?:món\s+)?([^?!.;,]+)$/iu)?.[1]?.trim();
- const named=tail?.replace(/\s+(?:cho|dành cho)\s+\d+\s+(?:phần|người)(?: ăn)?$/iu,'').trim();
+ const authorHow=/(?:^| )(?:viet|soan|lap|tao)(?: [a-z0-9]+){0,5} cach (?:lam|nau|che bien)(?: |$)/.test(n);
+ const tail=String(question).match(/công thức\s+(?:mới\s+)?(?:món\s+)?([^?!.;,]+)[?!.]?$/iu)?.[1]?.trim()??
+   (authorHow?String(question).match(/cách (?:làm|nấu|chế biến)\s+(?:món\s+)?([^?!.;,]+)[?!.]?$/iu)?.[1]?.trim():null);
+ const named=tail?.replace(/\s+(?:nhé|ạ|đi|với tôi|với mình|nha|nhá|giúp mình|giúp tôi)$/iu,'')
+   .replace(/\s+(?:cho|dành cho)\s+(?:\d+|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười)\s+(?:phần|người|suất)(?: ăn)?$/iu,'').trim();
  const target=named&&named.length<=90&&!/^(?:cho|tu|theo|khong|lien quan|cac|vai|moi|de|co|phu hop|mon chay|mon man)\b/.test(plain(named))&&plain(named).split(' ').length<=8;
- if(!noCreate&&target&&!wantsPlantBased(question)&&(create||discover&&!planRecipeSearch(question))){
+ if(!noCreate&&target&&!wantsPlantBased(question)&&(create||authorHow||discover&&!planRecipeSearch(question))){
    return {kind:'compose',count:1,requestedCount:1,names:[named],topic:null,question};
  }
  if(!noCreate&&discover&&!create&&/^(?:giup toi |hay |ban co the )?tim (?:cho toi )?cong thuc(?: moi)?$/.test(n))return {kind:'compose',count:3,requestedCount:3,names:[],topic:null,question};
@@ -61,11 +69,12 @@ function draftError(status){return Object.assign(Error(status),{providerStatus:s
 function matchesName(target,title){const a=plain(target),b=plain(title);return has(b,a)||a===b;}
 // Low-cost, deterministic coherence checks supplement model generation.
  // They do not prove culinary quality or food safety; reviewers still decide.
-export function checkRecipeCoherence(recipe,servings=2) {
+export function checkRecipeCoherence(recipe,servings=2,catalog=null) {
  const title=plain(recipe.name),steps=plain((recipe.steps??[]).join(" ")),rows=(recipe.ingredients??[]).map(parseIngredientLine);
  const text=rows.map(i=>plain(i.food_name)).join(" ");
  const tokensToIgnore=new Set("g kg ml l gram gam lit qua cai cui thia muong ca phe canh mot hai ba nguyen lieu tuoi mem trang bam thai nho vua du an".split(" "));
  for(const row of rows){
+  if(!/\p{L}/u.test(row.food_name))return "ingredient_name_missing";
   const name=plain(row.food_name);
   if(has(steps,name)||(["nuoc loc","nuoc sach","nuoc soi","nuoc am"].includes(name)&&has(steps,"nuoc")))continue;
   // Whole-word distinctive ingredient tokens, not generic "water" or
@@ -83,6 +92,18 @@ export function checkRecipeCoherence(recipe,servings=2) {
  }
  if(has(title,"canh chua")&&!["me","cà chua","dứa","thơm","khóm","chanh","giấm","sấu","lá giang","măng chua","quả chua","tamarind","pineapple","tomato","lime"].some(t=>rows.some(i=>has(normalized(i.food_name),normalized(t)))))return "sour_component_missing";
  if(has(title,"canh ga")&&!has(text,"ga")&&!has(text,"chicken"))return "main_ingredient_missing";
+ if(catalog?.foods?.length){
+  const actual=rows.map(i=>normalized(i.food_name)),instructionsText=normalized((recipe.steps??[]).join(" "));
+  // Full names, not individual words. Check only unambiguous explicit catalog
+  // names; do not attempt to infer unfamiliar ingredients from prose.
+  const candidates=catalog.foods.map(f=>normalized(f.name)).filter(n=>n.length>=3&&!["cá","gà","bò","muối","nước"].includes(n)).sort((a,b)=>b.length-a.length);
+  let remaining=" "+instructionsText+" ";
+  for(const name of candidates){
+   if(!remaining.includes(" "+name+" "))continue;
+   if(!actual.some(a=>has(a,name)||has(name,a)))return "undeclared_ingredient";
+   remaining=remaining.split(" "+name+" ").join(" ");
+  }
+ }
  return null;
 }
 function approvedDrafts(payload,task,{catalog,rules,prefs,savedPreferences,plantBasedOnly,servings,maxMinutes}){
@@ -96,7 +117,7 @@ function approvedDrafts(payload,task,{catalog,rules,prefs,savedPreferences,plant
   seen.add(name);
   const ing=r.ingredients.map(parseIngredientLine);
   if(ing.some(i=>!i.food_name)||!ing.some(i=>i.quantity_input))throw draftError('draft_invalid');
-  if(checkRecipeCoherence(r,servings))throw draftError('draft_quality_review');
+  if(checkRecipeCoherence(r,servings,catalog))throw draftError('draft_quality_review');
   // Check declared ingredients AND title/instructions for hard conditions.
   if(recipeRule(r,ing,r.steps,rules).status!=='clear'||(plantBasedOnly&&!clearPlantRecipe(r,ing,r.steps)))throw draftError('draft_dietary_review');
   const out=resolveImportedRecipe({name:r.name,base_servings:servings,cook_minutes:r.cook_minutes,ingredients:r.ingredients,steps:r.steps},catalog);

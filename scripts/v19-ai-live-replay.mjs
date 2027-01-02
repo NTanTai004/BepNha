@@ -24,7 +24,7 @@ try{
   const start=Date.now();
   const result=await req(p+'/ai-conversations/'+conv.id+'/messages',{content,goal:'taste',servings:2,allow_provider:true});
   const meta=result.structured_result;
-  console.log(JSON.stringify({content,provider:meta.provider,status:meta.provider_status,model_status:meta.recipe_model_status,seconds:Math.round((Date.now()-start)/1000),drafts:(meta.recipe_drafts??[]).map(d=>({name:d.name,ingredients:d.ingredients.map(i=>i.raw),steps:d.steps})),ranked:meta.ranked?.length}));
+  console.log(JSON.stringify({content,provider:meta.provider,status:meta.provider_status,model_status:meta.recipe_model_status,seconds:Math.round((Date.now()-start)/1000),drafts:(meta.recipe_drafts??[]).map(d=>({name:d.name,source:d.source,ingredients:d.ingredients.map(i=>i.raw),steps:d.steps})),ranked:meta.ranked?.length}));
   assert.equal(meta.intent,'recipe_workflow');assert.equal(meta.recipe_drafts.length,3);assert.equal(meta.snapshot_date,null);assert.deepEqual(meta.ranked,[]);
   assert.doesNotMatch(result.content,/Dựa trên kho hiện tại|Bạn muốn tạo những món nào/);
  }

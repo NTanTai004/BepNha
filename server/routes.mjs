@@ -2,7 +2,7 @@ import { generateRecipeDraft, generateLocalRecipeDraft, wantsRecipeDraft } from 
 import { wantsPlantBased, clearPlantIngredient, containsAnimalFood, clearPlantRecipe } from "../shared/plant-based.mjs";
 import { wantsRecipeWeb, planRecipeSearch, searchWebRecipes, publicRecipeCards, lookupWebRecipe } from "./recipe-web.mjs";
 import { wantsAppGuide, appGuideAnswer, wantsGeneralCooking, referencedRecipeRequest, matchesExplicitDish, wantsFoodAdvice } from "./chat-intent.mjs";
-import { recipeWorkflow, composeRecipeWorkflow, explicitStockQuestion } from "./recipe-workflow.mjs";
+import { recipeWorkflow, composeRecipeWorkflow, explicitStockQuestion, explicitServingCount } from "./recipe-workflow.mjs";
 import { readRecipeUrl, publicRecipeUrl, resolveImportedRecipe } from "./recipe-import.mjs";
 import { Router } from "express";
 import { z } from "zod";
@@ -1065,6 +1065,8 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
           reference_recipe_id: z.string().regex(/^\d{4,10}$/).optional(),
         }),
       );
+      const requestedServings=explicitServingCount(b.content);
+      if(requestedServings&&wantsFoodAdvice(b.content))b.servings=requestedServings;
       const turnGroups=uniqueGroups(b.dietaryGroups ?? parseDietaryRestrictions(b.content));
       b.dietaryGroups=turnGroups;
       const key = requestKey(r);
