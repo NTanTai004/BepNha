@@ -242,6 +242,10 @@ try {
   for(const [w,h] of [[320,568],[390,844],[844,390]]){
     await group('MOBILE-AI-'+w,async()=>{
       await setSize(w,h);await nav('Trang chủ');await btn('Trợ lý Bếp Nhà').tap();
+      // Each viewport must exercise its own fresh conversation; the app
+      // intentionally preserves the prior chat when reopened.
+      await dialog().getByRole('button',{name:'Cuộc trò chuyện mới',exact:true}).click();
+      await dialog().getByText('Chào bạn, hôm nay mình ăn gì nhé?',{exact:true}).waitFor();
       const text=dialog().getByRole('textbox',{name:'Hỏi trợ lý'});
       await text.waitFor();await checkWidth('assistant modal');await font(text,'assistant input');await minTap(btn('Gửi câu hỏi',dialog()),'assistant send');
       // Without a configured model, an ordinary question gets an honest reply;
