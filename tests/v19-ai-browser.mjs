@@ -7,8 +7,8 @@ import {localDb} from '../server/db.mjs';
 import {chromium} from 'playwright';
 const user={id:randomUUID(),email:'v19-browser@example.test',token:'v19-fixture-'+randomUUID(),email_confirmed_at:new Date().toISOString(),user_metadata:{display_name:'V19 UI'}};
 const model='qwen3:4b-instruct',db=await localDb({authUsers:[user]});
-const draft=(name,ingredients)=>({name,cook_minutes:20,ingredients,steps:['Sơ chế nguyên liệu.','Đun nước và nấu đến chín.']});
-const recipes=[draft('Canh chua cà chua',['200 g Cà chua','500 ml Nước']),draft('Canh rau củ',['150 g Cà rốt','500 ml Nước']),draft('Canh gà gừng',['200 g Thịt gà','500 ml Nước'])];
+const draft=(name,ingredients)=>({name,cook_minutes:20,ingredients,steps:['Sơ chế '+ingredients.map(x=>x.replace(/^\d+\s+(?:g|ml)\s+/, '')).join(', ')+'.','Đun nước và nấu đến chín.']});
+const recipes=[draft('Canh chua cà chua',['200 g Cà chua','500 ml Nước']),draft('Canh rau củ',['150 g Cà rốt','500 ml Nước']),draft('Canh gà gừng',['200 g Thịt gà','10 g Gừng','500 ml Nước'])];
 const config={host:'127.0.0.1',development:true,ollamaLocalEnabled:true,ollamaNoCloud:true,ollamaModel:model,recipeWebEnabled:true,recipeWebFetch:()=>assert.fail('must not call public API'),ollamaFetch:async(url,options)=>{
  if(url.endsWith('/api/tags'))return Response.json({models:[{name:model,model,digest:'a'.repeat(64),size:2500000000,details:{format:'gguf'}}]});
  const payload=JSON.parse(options.body);assert(payload.format.properties.recipes);

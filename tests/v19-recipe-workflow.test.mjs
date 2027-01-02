@@ -4,15 +4,15 @@ import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {createApp} from '../server/app.mjs';
 import {localDb} from '../server/db.mjs';
-import {recipeWorkflow} from '../server/recipe-workflow.mjs';
+import {recipeWorkflow,checkRecipeCoherence} from '../server/recipe-workflow.mjs';
 const first='xin chào, giúp tôi tìm 3 công thức mới liên quan đến món canh và lập công thức cho tôi';
 const names='canh chua, canh rau củ, canh gà';
 const third='giúp tôi tìm các công thức mới';
 const model='qwen3:4b-instruct';
 const dishes=[
  {name:'Canh chua cà chua',cook_minutes:20,ingredients:['200 g Cà chua','100 g Đậu hũ','500 ml Nước'],steps:['Cắt cà chua và đậu hũ.','Đun nước, nấu cà chua và đậu hũ đến chín.']},
- {name:'Canh rau củ',cook_minutes:20,ingredients:['100 g Cà rốt','150 g Khoai tây','500 ml Nước'],steps:['Rửa và cắt rau củ.','Đun nước, nấu rau củ đến chín mềm.']},
- {name:'Canh gà gừng',cook_minutes:25,ingredients:['250 g Thịt gà','10 g Gừng','500 ml Nước'],steps:['Sơ chế thịt gà và gừng.','Nấu đến khi thịt gà chín kỹ.']},
+ {name:'Canh rau củ',cook_minutes:20,ingredients:['100 g Cà rốt','150 g Khoai tây','500 ml Nước'],steps:['Rửa và cắt cà rốt, khoai tây.','Đun nước, nấu cà rốt và khoai tây đến chín mềm.']},
+ {name:'Canh gà gừng',cook_minutes:25,ingredients:['250 g Thịt gà','10 g Gừng','500 ml Nước'],steps:['Sơ chế thịt gà và gừng.','Đun nước với gừng, nấu đến khi thịt gà chín kỹ.']},
 ];
 test('Intent combines find + write, captures exact list, broad discovery; preserves explicit source and stock',()=>{
  assert.equal(recipeWorkflow(first).count,3);assert.equal(recipeWorkflow(first).topic,'canh');
@@ -35,7 +35,7 @@ test('Exact three supplied screenshots replayed through real HTTP + private SQL;
     assert(!msg.includes('"inventory"')&&!msg.includes('v19@example.test')&&!msg.includes(u.id));
     const structured=Boolean(b.format.properties.recipes);
     const recipes=mode==='wrong'?[{...dishes[0],name:'Cơm gà'},...dishes.slice(1)]:mode==='unsafe'?[{...dishes[0],ingredients:['100 g Sữa tươi','100 g Chuối'],steps:['Cắt chuối.','Cho sữa tươi vào.']},...dishes.slice(1)]:dishes;
-    const fresh=[{...dishes[0],name:'Canh bí đỏ'},{...dishes[1],name:'Canh khoai tây'},{...dishes[2],name:'Gà hấp gừng'}];
+    const fresh=[{name:'Canh bí đỏ',cook_minutes:20,ingredients:['200 g Bí đỏ','500 ml Nước'],steps:['Cắt bí đỏ.','Nấu bí đỏ trong nước đến mềm.']},{...dishes[1],name:'Canh khoai tây'},{...dishes[2],name:'Gà hấp gừng'}];
     const target=structured?JSON.parse(msg.slice(msg.indexOf('\n')+1)).required_names:[];
     const selection=target?.length===1?recipes.filter(r=>r.name.toLowerCase().startsWith(target[0].toLowerCase())):msg.includes('giúp tôi tìm các công thức mới')?fresh:recipes;
     const payload=structured?{recipes:selection}: {answer:'Có thể cân nhắc cá nếu muốn, hoặc chọn canh rau củ.'};
@@ -96,4 +96,11 @@ test('Ordinary non-food questions default to general conversation without stock 
  const created=await ask('Tạo công thức bánh xèo');assert.equal(created.structured_result.intent,'recipe_workflow');assert.equal(created.structured_result.recipe_drafts[0].name,'Bánh xèo');assert(created.structured_result.recipe_drafts[0].ingredients.some(i=>!i.food_id));
  offline=true;const no=await ask('Một câu hỏi hoàn toàn mới về vật lý');
  assert.equal(no.structured_result.provider_status,'ollama_unavailable');assert.match(no.content,/Xin lỗi, hiện mình chưa tìm được câu trả lời phù hợp/);assert.doesNotMatch(no.content,/Dựa trên kho|Thuật toán kho/);
+});
+
+test('Quality checks reject model-produced incoherence not just wrong title',()=>{
+ assert.equal(checkRecipeCoherence({name:'Canh chua dưa hấu',ingredients:['200 g dưa hấu','100 ml nước cốt dừa','50 g đường','100 ml nước lọc'],steps:['Đun nước với dưa hấu.','Thêm đường và nước cốt dừa.']},2),'soup_liquid_low');
+ assert.equal(checkRecipeCoherence({name:'Canh chua dưa hấu',ingredients:['200 g dưa hấu','500 ml nước','50 g đường'],steps:['Đun nước với dưa hấu.','Thêm đường.']},2),'sour_component_missing');
+ assert.equal(checkRecipeCoherence({name:'Canh rau củ',ingredients:['200 g cà rốt','500 ml nước','100 ml nước cốt dừa'],steps:['Cắt cà rốt.','Đun nước và nấu cà rốt.']},2),'ingredient_unused');
+ assert.equal(checkRecipeCoherence(dishes[0],2),null);
 });
