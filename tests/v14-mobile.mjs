@@ -244,7 +244,14 @@ try {
       await setSize(w,h);await nav('Trang chủ');await btn('Trợ lý Bếp Nhà').tap();
       const text=dialog().getByRole('textbox',{name:'Hỏi trợ lý'});
       await text.waitFor();await checkWidth('assistant modal');await font(text,'assistant input');await minTap(btn('Gửi câu hỏi',dialog()),'assistant send');
+      // Without a configured model, an ordinary question gets an honest reply;
+      // inventory suggestions require an explicit stock question in v1.10.
       await text.fill('Nấu gì không cần cá?');
+      await btn('Gửi câu hỏi',dialog()).tap();
+      await dialog().getByText('Chưa có câu trả lời AI',{exact:true}).first().waitFor({timeout:30000});
+      await page.waitForFunction(()=>{let el=document.querySelector('textarea[aria-label="Hỏi trợ lý"]');return el&&!el.readOnly});
+      assert.equal(await dialog().getByText('Thuật toán kho · không phải Gemini',{exact:true}).count(),0);
+      await text.fill('Trong kho có món gì không cần cá?');
       await btn('Gửi câu hỏi',dialog()).tap();
       await dialog().getByText('Thuật toán kho · không phải Gemini',{exact:true}).first().waitFor({timeout:30000});
       await page.waitForFunction(()=>{let el=document.querySelector('textarea[aria-label="Hỏi trợ lý"]');return el&&!el.readOnly});
@@ -255,7 +262,7 @@ try {
       });
       assert.ok(sizes.composerBottom<=h+2&&sizes.composerTop>=0&&sizes.threadHeight>=90,'assistant thread or composer not usable: '+JSON.stringify(sizes));
       await screenshot('assistant-'+w);await close();
-      return w+'×'+h+'; AI thuật toán, vùng tin nhắn >=90px và composer nhìn thấy.';
+      return w+'×'+h+'; AI chưa cấu hình trả lời thành thật; hỏi kho rõ ràng mới dùng thuật toán; composer nhìn thấy, vùng tin nhắn >=90px.';
     });
   }
   await group('MOBILE-FORM-TOUCH',async()=>{
