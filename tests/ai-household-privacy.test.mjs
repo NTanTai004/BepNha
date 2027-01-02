@@ -54,7 +54,7 @@ await test('Same-household AI privacy (HTTP + SQL + mock provider)', async t => 
   const newChat = (user, title) => api(path('/ai-conversations'), { user, method: 'POST', body: { title } });
   const send = (user, id, content, extras = {}, expected = [200]) => api(conversationPath(id), {
     user, method: 'POST', status: expected, body: {
-      content, goal: 'taste', servings: 2, allow_provider: true, synthetic_data: true, ...extras,
+      content, goal: 'taste', servings: 2, recipe_source:'pantry', allow_provider: true, synthetic_data: true, ...extras,
     }
   });
   const getMessages = (user, id, expected = [200]) => api(conversationPath(id), { user, status: expected });

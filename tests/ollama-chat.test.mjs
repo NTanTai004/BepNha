@@ -110,7 +110,7 @@ test('Live-mode authenticated HTTP + isolated SQL + simulated local model: auto 
   const before=await api(path+'/inventory');
   const newConv=user=>api(path+'/ai-conversations',{title:'Private '+user},user);
   const a=await newConv(0),b=await newConv(1);
-  const send=(id,content,user=0,extras={},key=uuid())=>api(path+'/ai-conversations/'+id+'/messages',{content,goal:'taste',servings:2,allow_provider:true,synthetic_data:false,...extras},user,200,key);
+  const send=(id,content,user=0,extras={},key=uuid())=>api(path+'/ai-conversations/'+id+'/messages',{content,goal:'taste',servings:2,recipe_source:'pantry',allow_provider:true,synthetic_data:false,...extras},user,200,key);
   const ownQ='OWN-HISTORY-LOCAL-ALFA',memberQ='MEM-HISTORY-LOCAL-BETA';
   const key=uuid(), first=await send(a.id,ownQ,0,{},key);
   assert.equal(first.structured_result.provider,'ollama');assert.equal(first.structured_result.provider_status,'success');

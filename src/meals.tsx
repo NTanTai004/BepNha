@@ -414,12 +414,12 @@ export function RecipeForm(
 ) {
   const path = `/spaces/${p.space.id}`;
   const cat = useResource<Catalog>(()=>p.api(path+"/catalog"), [path,p.api]);
-  const initial=p.initialRecipe,draft=p.initialDraft,importedDraft=draft?.source==="web";
+  const initial=p.initialRecipe,draft=p.initialDraft,importedDraft=draft?.source==="web"||draft?.review_format==="ingredient_lines";
   const [name,setName]=useState(initial?.recipe.name??draft?.name??""),
     [servings,setServings]=useState(String(importedDraft?(draft?.base_servings??""):(initial?.recipe.base_servings??draft?.base_servings??p.initialServings??2))),
     [minutes,setMinutes]=useState(String(importedDraft?(draft?.cook_minutes??""):(initial?.recipe.cook_minutes??draft?.cook_minutes??20))),
     [visibility,setVisibility]=useState(initial?.recipe.visibility??"space"),
-    [source,setSource]=useState(!importedDraft&&(initial?.recipe.source==="ai"||draft)?"ai":"user"),
+    [source,setSource]=useState(initial?.recipe.source==="ai"||draft?.source==="ai"?"ai":"user"),
     [sourceUrl,setSourceUrl]=useState(initial?.recipe.source_url??(importedDraft?draft?.source_url:"")??""),
     [ings,setIngs]=useState<RecipeLine[]>(initial?initial.ingredients.map((i:Row)=>({
       ...emptyIngredient(),food_id:i.food_id,quantity_input:String(i.quantity_base),optional:!!i.optional
@@ -459,7 +459,7 @@ export function RecipeForm(
     setDraftConsent(false);
   };
   const canApply=!(p.space.kind==="household"&&visibility==="private");
-  return <Modal title={initial?"Chỉnh sửa công thức":draft?(importedDraft?"Kiểm tra bản nháp từ nguồn":"Kiểm tra bản nháp công thức AI"):"Tạo công thức của bạn"} onClose={p.onClose} wide>
+  return <Modal title={initial?"Chỉnh sửa công thức":draft?(draft.source==="web"?"Kiểm tra bản nháp từ nguồn":draft.source==="sample"?"Kiểm tra công thức mẫu":"Kiểm tra bản nháp công thức AI"):"Tạo công thức của bạn"} onClose={p.onClose} wide>
     {!c?(cat.error?<ErrorBox error={cat.error}/>:<Loading/>):
     <form className="stack" onSubmit={e=>{
       e.preventDefault();

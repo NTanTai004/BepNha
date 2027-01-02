@@ -39,7 +39,7 @@ try {
   await dlg.getByRole("button",{name:"Cuộc trò chuyện mới",exact:true}).tap();
   await dlg.getByRole("textbox",{name:"Hỏi trợ lý"}).fill("Thử xóa hội thoại AI riêng");
   await dlg.getByRole("button",{name:"Gửi câu hỏi",exact:true}).tap();
-  await dlg.getByText("Thuật toán kho · không phải Gemini",{exact:true}).waitFor({timeout:20000});
+  await dlg.getByText("Chưa có câu trả lời AI",{exact:true}).waitFor({timeout:20000});
   const created=await select().inputValue();assert.ok(created&&created!==keep.id);
   assert.equal((await api(scope+"/ai-conversations")).length,2);
   const remove=()=>dlg.getByRole("button",{name:"Xóa cuộc trò chuyện AI",exact:true});

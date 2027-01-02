@@ -8,6 +8,7 @@ const ORIGIN = "https://www.themealdb.com";
 const plain=x=>normalized(x).normalize("NFD").replace(/\p{M}/gu,"").replace(/đ/g,"d");
 const has=(text,word)=>(" "+text+" ").includes(" "+word+" ");
 const named=[
+ ["canh chua","canh chua"],["canh rau cu","vegetable soup"],["canh ga","chicken soup"],["mon canh","soup"],["mon sup","soup"],
  ["ga ran","fried chicken"],["ga chien","fried chicken"],["ga chien gion","fried chicken"],["fried chicken","fried chicken"],["ga nuong","grilled chicken"],["ga hap","steamed chicken"],["ga kho","braised chicken"],["pho bo","Beef pho"],["pho","pho"],["banh mi","banh mi"],["bun cha","bun cha"],
  ["bun bo","bun bo"],["goi cuon","spring rolls"],["cha gio","spring rolls"],["nem ran","spring rolls"],
  ["com chien","fried rice"],["com ga","chicken rice"],["ca ri ga","chicken curry"],["ca ri","curry"],
@@ -149,6 +150,10 @@ export async function searchWebRecipes(config,plan,rules={},fetcher=config.recip
    // dish/method. In particular "gà rán" is not chicken porridge, rice pot,
    // curry or casserole. Do not fall back to an arbitrary chicken list.
    const method=String(plan.term).toLowerCase();
+   if(["soup","chicken soup","vegetable soup","canh chua"].includes(method)){
+     rows=rows.filter(r=>{const title=plain(r.title);return method==="canh chua"?has(title,"canh chua"):has(title,"soup")&&
+        (method!=="chicken soup"||has(title,"chicken"))&&(method!=="vegetable soup"||has(title,"vegetable")||has(title,"vegetables"));});
+   }
    if(["fried chicken","grilled chicken","steamed chicken","braised chicken"].includes(method)){
       const word=method.split(" ")[0];
       rows=rows.filter(r=>{const title=plain(r.title);

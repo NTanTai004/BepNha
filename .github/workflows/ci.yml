@@ -111,6 +111,8 @@ jobs:
         if: ${{ !cancelled() && steps.browser_build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
       - run: npm run test:e2e:v18
         if: ${{ !cancelled() && steps.browser_build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
+      - run: npm run test:e2e:v19
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

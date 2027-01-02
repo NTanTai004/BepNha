@@ -229,6 +229,7 @@ try{
   for(let i=0;i<30;i++){if(await dialog().getByText(/^Gemini · (?:gợi ý tham khảo|kiến thức nấu ăn)$/).count()===2)break;await sleep(250);}
   assert.equal(await dialog().getByText(/^Gemini · (?:gợi ý tham khảo|kiến thức nấu ăn)$/).count(),2,'second turn did not call automatically');
   await dialog().getByRole('button',{name:'Chuyển sang thuật toán kho'}).click();
+  await dialog().getByRole('combobox',{name:'Nguồn gợi ý'}).selectOption('pantry');
   await text.fill('Tắt AI thử');await text.press('Enter');
   await dialog().getByText('Thuật toán kho · không phải Gemini',{exact:true}).waitFor();
   await close();

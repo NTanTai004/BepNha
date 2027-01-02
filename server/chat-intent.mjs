@@ -39,7 +39,7 @@ export function referencedRecipeRequest(question){
  if(/(?:^| )(?:khong|dung) (?:can |muon |hay )?(?:tao|viet|soan|sinh|them)(?: |$)/.test(n))return null;
  const plural=/(?:^| )(?:[2-9]\d*|[1-9]\d+|hai|ba|bon|nam|sau|bay|tam|chin|muoi|cac|nhung|tat ca|ca ba|ca hai|vai) (?:mon|cong thuc)(?: |$)/.test(n);
  const refer=/(?:^| )(?:mon (?:do|nay|tren|vua|thu)|cong thuc (?:do|nay|tren|vua)|(?:do|nay|tren) (?:cho|voi)|vua (?:goi y|neu|tim)|o tren)(?: |$)/.test(n);
- if(plural)return {kind:"multiple",refer};
+ if(plural&&refer)return {kind:"multiple",refer};
  if(refer){
    const index=n.match(/(?:mon|cong thuc) (?:thu )?([1-9])(?: |$)/)?.[1];
    const ordinal=n.match(/(?:mon|cong thuc) thu (nhat|hai|ba)(?: |$)/)?.[1];
@@ -66,4 +66,9 @@ export function matchesExplicitDish(question,answer){
  const t=targets.find(t=>t.q.some(word=>has(q,word)));
  if(!t)return true;
  return t.a.some(word=>has(a,word))||(t.all.length>0&&t.all.every(word=>has(a,word))&&(!t.method||t.method.some(word=>has(a,word))));
+}
+
+export function wantsFoodAdvice(question) {
+ const n=plain(question);
+ return /(?:^| )(?:cong thuc|thuc don|goi y mon|an gi|an mon|mon an|cach (?:nau|lam|che bien|chien|ran|hap|nuong|uop|xao|luoc|kho|bao quan)|nguyen lieu|nau|che bien|khau vi|mon (?:chay|man)|thay the|noi chien|bua (?:sang|trua|toi|an)|khau phan|an kieng)(?: |$)/.test(n);
 }

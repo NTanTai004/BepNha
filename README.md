@@ -2,11 +2,11 @@
 
 **Xây dựng ứng dụng website quản lý thực phẩm và hỗ trợ đề xuất thực đơn thông minh**
 
-**Phiên bản 1.8.0** · Tiếng Việt · Web responsive/PWA · React + Node.js + PostgreSQL
+**Phiên bản 1.9.0** · Tiếng Việt · Web responsive/PWA · React + Node.js + PostgreSQL
 
 Bếp Nhà là đồ án phát triển ứng dụng cho cá nhân và hộ gia đình nhằm quản lý thực phẩm đang có, giảm lãng phí do quên hạn sử dụng, lựa chọn món phù hợp với nguyên liệu và khẩu vị, tổ chức thực đơn và mua sắm. Các thành viên có thể cùng dùng một kho và nhắn tin trong nhóm, trong khi khẩu vị và hội thoại AI của mỗi tài khoản vẫn riêng biệt.
 
-[Truy cập mã nguồn](https://github.com/NTanTai004/BepNha) · [Mã nguồn v1.5 đã kiểm thử](https://github.com/NTanTai004/BepNha/tree/81472f986ae65a7d5faca2e0b97e7ad6d812f1f8) · [Bản cập nhật v1.8](docs/V18_UPDATE.md) · [Bản cập nhật v1.7](docs/V17_RECIPE_WEB_PERSONALIZATION.md) · [Bản cập nhật v1.6](docs/V16_CHAT_UPDATE.md) · [GitHub Actions](https://github.com/NTanTai004/BepNha/actions)
+[Truy cập mã nguồn](https://github.com/NTanTai004/BepNha) · [Mã nguồn v1.5 đã kiểm thử](https://github.com/NTanTai004/BepNha/tree/81472f986ae65a7d5faca2e0b97e7ad6d812f1f8) · [Bản cập nhật v1.9](docs/V19_AI_WORKFLOW.md) · [Bản cập nhật v1.8](docs/V18_UPDATE.md) · [Bản cập nhật v1.7](docs/V17_RECIPE_WEB_PERSONALIZATION.md) · [Bản cập nhật v1.6](docs/V16_CHAT_UPDATE.md) · [GitHub Actions](https://github.com/NTanTai004/BepNha/actions)
 
 ## 1. Chức năng chính
 
@@ -17,7 +17,7 @@ Bếp Nhà là đồ án phát triển ứng dụng cho cá nhân và hộ gia �
 | Gợi ý món và công thức | Xếp hạng công thức đã lưu theo nguyên liệu, số phần, hạn dùng, mục tiêu và khẩu vị; loại món có thành phần cần kiêng, đưa thành phần chưa rõ vào danh sách cần kiểm tra. Tạo/sửa thủ công hoặc nhập nháp qua URL HTTPS có Recipe JSON-LD công khai. |
 | Thực đơn và mua sắm | Lập lịch theo tối nay, ngày mai, ngày/bữa cụ thể, cả tuần hoặc 1–7 ngày tùy chọn. Xem dự kiến đủ/thiếu nguyên liệu, sửa và lưu nháp, kích hoạt thực đơn, chuyển phần thiếu thành checklist mua sắm. |
 | Xác nhận nấu | Điều chỉnh lượng thực tế trước khi xác nhận. Trừ kho theo FEFO (ưu tiên lô hết hạn sớm nhất đủ điều kiện); lưu lịch sử nhập/xuất và chống ghi trùng. |
-| Trợ lý Bếp Nhà | Ollama chạy tại chỗ sinh câu trả lời tiếng Việt, có thể tạo bản nháp công thức theo yêu cầu rõ ràng. Tìm công thức Internet qua API TheMealDB kèm nguồn (ngay khi kho trống); phân biệt câu hỏi nhiều ý tưởng với một bản nháp; lọc món chay theo lượt, trả lời kiến thức nấu ăn không nhất thiết dựa vào kho và tra cứu theo tên/phương pháp chế biến. Có thể chọn từng món từ nguồn đã tìm để soạn nháp đúng món; phần kiểm tra khẩu vị/kho được thu gọn. Chủ hội thoại có thể xác nhận xóa khỏi lịch sử riêng; kiểm tra, sửa và xác nhận lưu trước khi công thức được sử dụng trong gợi ý. |
+| Trợ lý Bếp Nhà | Ollama chạy tại chỗ trả lời câu hỏi thông thường đa chủ đề và nấu ăn, không chuyển sang kho nếu không liên quan; tạo tối đa 3 bản nháp công thức độc lập mỗi lượt, có thể tạo bản nháp công thức theo yêu cầu rõ ràng. Tìm công thức Internet qua API TheMealDB kèm nguồn (ngay khi kho trống); phân biệt câu hỏi nhiều ý tưởng với một bản nháp; lọc món chay theo lượt, trả lời kiến thức nấu ăn không nhất thiết dựa vào kho và tra cứu theo tên/phương pháp chế biến. Có thể chọn từng món từ nguồn đã tìm để soạn nháp đúng món; phần kiểm tra khẩu vị/kho được thu gọn. Chủ hội thoại có thể xác nhận xóa khỏi lịch sử riêng; kiểm tra, sửa và xác nhận lưu trước khi công thức được sử dụng trong gợi ý. |
 | Gia đình và cá nhân hóa | Nhắn tin qua Socket.IO, tin nhắn chỉ hiển thị từ đợt tham gia hiện tại; người gửi có thể xác nhận thu hồi tin của chính họ (không thu hồi tin của người khác). Dashboard tùy biến widget, thống kê tồn kho và thực phẩm đã loại bỏ (lý do, lượng, ngày giờ, chi phí nếu biết), cảnh báo và thiết lập cá nhân. |
 | Trải nghiệm đa thiết bị | Một giao diện responsive cho desktop, điện thoại và tablet; PWA cache tài nguyên tĩnh, không cache dữ liệu riêng/tokens. |
 
@@ -80,7 +80,7 @@ npm.cmd ci
 npm.cmd run build
 ```
 
-Hai lệnh Test-Path phải trả `True` và phiên bản báo `1.8.0`. Lần sau không cần cài/build lại nếu mã nguồn và dependencies không đổi. Trên Linux/macOS dùng `npm` thay cho `npm.cmd`.
+Hai lệnh Test-Path phải trả `True` và phiên bản báo `1.9.0`. Lần sau không cần cài/build lại nếu mã nguồn và dependencies không đổi. Trên Linux/macOS dùng `npm` thay cho `npm.cmd`.
 
 ## 4. Cách 1 — Chạy demo độc lập (khuyến nghị giảng viên)
 
@@ -122,7 +122,7 @@ Mở [Supabase Dashboard](https://supabase.com/dashboard/projects), chọn dự 
 | Đã ở v1.1 | Migration 11–14. |
 | Đã ở v1.2–v1.4 | Migration 12–14. |
 | Đã có schema v1.5 | Chỉ migration 13 và 14. |
-| Đã có cập nhật v1.6 hoặc v1.7 | Kiểm tra marker, không cần chạy lại. |
+| Đã có cập nhật v1.6–v1.8 | Kiểm tra marker, không cần chạy lại. |
 
 Toàn bộ SQL nằm trong [database/](database/). Với dự án mới, có thể chạy `05_cloud_smoke.sql` (SELECT-only) ngay sau 04 và trước 06/dữ liệu người dùng để kiểm tra fresh install. **Không chạy `90_demo_seed.sql` trên Cloud.** Sao lưu trước khi nâng cấp. Migration 12 không tự xóa/gộp kho hay trừ tồn kho.
 
@@ -295,6 +295,7 @@ node tests/v15-plan-browser.mjs
 npm.cmd run test:e2e:v16
 npm.cmd run test:e2e:v17
 npm.cmd run test:e2e:v18
+npm.cmd run test:e2e:v19
 ```
 
 Kiểm thử kết hợp model Ollama thật, HTTP và SQL cô lập (tùy chọn, cần Ollama local đang chạy):

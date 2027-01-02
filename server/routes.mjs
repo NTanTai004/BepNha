@@ -1,7 +1,8 @@
 import { generateRecipeDraft, generateLocalRecipeDraft, wantsRecipeDraft } from "./recipe-ai.mjs";
 import { wantsPlantBased, clearPlantIngredient, containsAnimalFood, clearPlantRecipe } from "../shared/plant-based.mjs";
 import { wantsRecipeWeb, planRecipeSearch, searchWebRecipes, publicRecipeCards, lookupWebRecipe } from "./recipe-web.mjs";
-import { wantsAppGuide, appGuideAnswer, wantsGeneralCooking, referencedRecipeRequest, matchesExplicitDish } from "./chat-intent.mjs";
+import { wantsAppGuide, appGuideAnswer, wantsGeneralCooking, referencedRecipeRequest, matchesExplicitDish, wantsFoodAdvice } from "./chat-intent.mjs";
+import { recipeWorkflow, composeRecipeWorkflow, explicitStockQuestion } from "./recipe-workflow.mjs";
 import { readRecipeUrl, publicRecipeUrl, resolveImportedRecipe } from "./recipe-import.mjs";
 import { Router } from "express";
 import { z } from "zod";
@@ -1068,20 +1069,26 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       b.dietaryGroups=turnGroups;
       const key = requestKey(r);
       const selectedProvider=chatProvider(config);
-      const referenceRequest=b.reference_recipe_id?{kind:"single"}:referencedRecipeRequest(b.content);
-      const guideRequested=!referenceRequest&&wantsAppGuide(b.content);
+      let referenceRequest=b.reference_recipe_id?{kind:"single"}:referencedRecipeRequest(b.content);
+      let guideRequested=!referenceRequest&&wantsAppGuide(b.content);
       // Explicit draft/guide/reference commands outrank a sticky source picker.
-      const recipeRequested=!referenceRequest&&!guideRequested&&wantsRecipeDraft(b.content);
-      const webRequested=!referenceRequest&&!guideRequested&&!recipeRequested&&(b.recipe_source==="web" || (b.recipe_source==="auto"&&wantsRecipeWeb(b.content)));
-      const plantBasedOnly=!guideRequested&&wantsPlantBased(b.content);
+      let recipeRequested=!referenceRequest&&!guideRequested&&wantsRecipeDraft(b.content);
+      const explicitFood=wantsFoodAdvice(b.content)||Boolean(planRecipeSearch(b.content));
+      const stockQuestion=explicitStockQuestion(b.content);
+      let webRequested=!referenceRequest&&!guideRequested&&!recipeRequested&&((b.recipe_source==="web"&&((explicitFood&&!stockQuestion)||wantsRecipeWeb(b.content))) || (b.recipe_source==="auto"&&wantsRecipeWeb(b.content)));
+      let plantBasedOnly=!guideRequested&&wantsPlantBased(b.content);
       const plainQuestion=normalized(b.content).normalize("NFD").replace(/\p{M}/gu,"").replace(/đ/g,"d");
       // A menu-recommendation request is still usefully answerable by the
       // verified recipe ranking when AI is intentionally unavailable. A
       // specific culinary question must never be replaced by such a list.
       const broadMenu=/(?:^| )(?:goi y|lap|len|de xuat) (?:mon|thuc don|bua an)(?: |$)/.test(plainQuestion)&&
         !/(?:^| )(?:cach|cong thuc|lien quan|che bien)(?: |$)/.test(plainQuestion);
-      const generalRequested=!referenceRequest&&!guideRequested&&!webRequested&&!recipeRequested&&
-        b.recipe_source!=="pantry"&&b.goal!=="no_purchase"&&!plantBasedOnly&&wantsGeneralCooking(b.content)&&
+      let foodAdvice=wantsFoodAdvice(b.content);
+      let generalRequested=!referenceRequest&&!guideRequested&&!webRequested&&!recipeRequested&&
+        !stockQuestion&&!plantBasedOnly&&
+        b.recipe_source!=="pantry"&&
+        (!foodAdvice||b.goal!=="no_purchase")&&
+        (wantsGeneralCooking(b.content)||(!explicitFood&&!turnGroups.length)||(selectedProvider==="ollama"&&!turnGroups.length))&&
         (!broadMenu||Boolean(b.allow_provider&&selectedProvider));
       const sourceCards=m=>["web","reference"].includes(m?.structured_result?.provider)
         ?(m.structured_result.web_recipes?.length?m.structured_result.web_recipes:(m.structured_result.reference_candidates??[])).filter(card=>/^\d{4,10}$/.test(String(card.id))&&card.source_url==="https://www.themealdb.com/meal/"+card.id&&typeof card.title==="string").slice(0,3):[];
@@ -1117,7 +1124,8 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         )) throw new HttpError(409,"Khóa câu hỏi đã dùng cho nội dung hoặc thiết lập khác.");
         return existing;
       };
-      const providerReady=!guideRequested&&!webRequested&&!referenceRequest&&b.allow_provider && (selectedProvider==="ollama" || (selectedProvider==="gemini" && b.synthetic_data));
+      let providerReady=!guideRequested&&!webRequested&&!referenceRequest&&b.allow_provider && (selectedProvider==="ollama" || (selectedProvider==="gemini" && b.synthetic_data));
+      let openRecipeTask=null;
       const prepared=await db.tx(async c=>{
         await member(c,r,s,false);
         must(await one(c,"SELECT id FROM ai_conversations WHERE id=$1 AND space_id=$2 AND user_id=$3 AND archived_at IS NULL",
@@ -1127,6 +1135,31 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         const rows=await all(c,"SELECT * FROM read_ai_messages($1,$2,200)",[conversation,actor(r)]);
         const existing=checkReply(existingReply(rows));
         if(existing)return {existing};
+        // Resolve the complete turn only AFTER reading the actual last reply
+        // from this private conversation. Do not confuse a new plural search
+        // with a historical reference or treat a list of names as stock.
+        const previous=rows.find(m=>m.role==="assistant");
+        if(["recipe_workflow","web_recipe","recipe_reference"].includes(previous?.structured_result?.intent)&&/(?:^| )(?:mon do|mon nay|them|doi|thay|cach khac|tiep)(?: |$)/.test(plainQuestion))foodAdvice=true;
+        if(!b.reference_recipe_id&&!referenceRequest)openRecipeTask=recipeWorkflow(b.content,{prior:previous,source:b.recipe_source,goal:b.goal});
+        if(!openRecipeTask&&referenceRequest&&!b.reference_recipe_id&&b.recipe_source==="auto"&&b.goal!=="no_purchase"&&previous?.structured_result?.intent==="recipe_workflow"){
+          const drafts=(previous.structured_result.recipe_drafts??[]).slice(0,3);
+          const selected=referenceRequest.kind==="multiple"?drafts:referenceRequest.index?[drafts[referenceRequest.index-1]].filter(Boolean):drafts;
+          if(selected.length){
+            openRecipeTask={kind:"compose",count:selected.length,requestedCount:selected.length,names:selected.map(d=>d.name),topic:null,question:b.content,
+             ...(selected.every(d=>Number(d.base_servings)===b.servings)?{reuse:selected}:{})};
+          }
+        }
+        if(openRecipeTask){
+          if(!openRecipeTask.names.length)openRecipeTask.previousTitles=[...new Set(rows.filter(m=>m.role==="assistant").slice(0,3).flatMap(m=>m.structured_result?.recipe_drafts??[]).map(d=>d.name))].slice(0,9);
+          referenceRequest=null;guideRequested=false;recipeRequested=false;webRequested=false;generalRequested=false;
+          providerReady=b.allow_provider&&selectedProvider==="ollama";
+        }else if(!referenceRequest&&!guideRequested&&!recipeRequested&&!webRequested&&b.recipe_source==="auto"&&b.goal!=="no_purchase"&&!explicitStockQuestion(b.content)){
+          // A conversational follow-up to generated recipes stays in the
+          // recipe conversation instead of inheriting the pantry by default.
+          if(previous?.structured_result?.intent==="recipe_workflow"||previous?.structured_result?.intent==="general_cooking"){
+            generalRequested=true;
+          }
+        }
         // App capability help is accurate product information, not a meal
         // recommendation. Don't read the pantry or run the food guard for it.
         if(guideRequested)return {
@@ -1135,7 +1168,12 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
           userMessageId:userMessage.id,draftAllowed:false,recipeContext:null,history:[],
         };
         const temporaryFoodIds=b.temporaryFoodIds??parseExactFoodRestrictions(b.content,await all(c,"SELECT id,name FROM foods WHERE active AND (space_id IS NULL OR space_id=$1)",[s]));
-        if(webRequested||referenceRequest||generalRequested){
+        if(generalRequested&&!foodAdvice){
+          return {data:{goal:b.goal,servings:b.servings,dietaryGroups:[],temporaryFoodNames:[],dinerIds:[],needsReview:[],excludedCount:0,ranked:[],nearMatches:[]},
+            facts:{snapshot_date:null,expiry_window_days:null,expiry_focus:false,expiry_summary:{},expiring_lots:[],excluded:[]},userMessageId:userMessage.id,draftAllowed:false,recipeContext:null,
+            history:providerReady?consentedHistory(rows,userMessage.id,selectedProvider==="ollama"?3:4,selectedProvider):[]};
+        }
+        if(webRequested||referenceRequest||generalRequested||openRecipeTask){
           // Preferences stay on this server; do not read inventory/lots or
           // serialize any user/space identifiers to the public recipe API.
           const {prefs,groups,activeUsers}=await loadDietaryPreferences(c,s,actor(r),b.memberIds,turnGroups);
@@ -1158,10 +1196,10 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
             ?b.reference_recipe_id?refs.find(card=>card.id===b.reference_recipe_id):(referenceRequest.index?refs[referenceRequest.index-1]:refs.length===1?refs[0]:null)
             :null;
           let importCatalog=null,sourceDenied=false;
-          if(selectedRef){
+          if(selectedRef||openRecipeTask){
             const role=await one(c,"SELECT role FROM space_members WHERE space_id=$1 AND user_id=$2 AND status='active'",[s,actor(r)]);
             sourceDenied=!["owner","member"].includes(role?.role);
-            if(!sourceDenied)importCatalog={
+            if(!sourceDenied||openRecipeTask)importCatalog={
               foods:await all(c,"SELECT f.id,f.name,f.base_unit_id,u.dimension,u.symbol AS unit_symbol,ARRAY(SELECT alias FROM food_aliases a WHERE a.food_id=f.id) AS aliases FROM foods f JOIN units u ON u.id=f.base_unit_id WHERE f.active AND u.active AND (f.space_id IS NULL OR f.space_id=$1)",[s]),
               units:await all(c,"SELECT id,symbol,dimension,factor_to_base FROM units WHERE active"),
             };
@@ -1176,7 +1214,9 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
               excludedNames:[...new Set([...excludedNames,...(referenceRequest?refMessage?.structured_result?.temporary_food_names??[]:[])])],
               dislikedNames,likedNames,localGuardTerms:hardPreferenceTerms(allPrefs)},
             refs,selectedRef,sourceDenied,importCatalog,
+            openRecipeSettings:openRecipeTask?{catalog:importCatalog,prefs:allPrefs,savedPreferences:turnSummary,rules:{...rules,excludedNames:hardPreferenceTerms(allPrefs)},plantBasedOnly,servings:b.servings,maxMinutes:b.maxMinutes}:null,
             priorSourceRecipes:generalRequested&&selectedProvider==="ollama"?sourceCards(prior).map(card=>({title:card.title,ingredients:(card.ingredients??[]).slice(0,12),instructions:card.instructions?.slice(0,500)??null})):[],
+            priorOpenRecipes:generalRequested&&selectedProvider==="ollama"?(prior?.structured_result?.recipe_drafts??[]).slice(0,3).map(d=>({name:d.name,ingredients:d.ingredients.map(i=>i.raw??i.food_name),steps:d.steps})):[],
           };
         }
         const data=await suggestions(c,s,actor(r),{...b,temporaryFoodIds,plantBasedOnly});
@@ -1203,15 +1243,37 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
       }
       const complete=async()=>{
         const {data,facts,history,userMessageId,draftAllowed,recipeContext,webRules,refs,selectedRef,sourceDenied,importCatalog}=prepared;
-        let recipeDraft=null,webRecipes=[],webTranslated=false;
-        const generalFallback="Mình chưa trả lời được câu hỏi này. Bạn thử gửi lại hoặc nói rõ món/cách nấu muốn tìm hiểu nhé.";
-        let answer=guideRequested?appGuideAnswer:referenceRequest?"Bạn muốn soạn công thức nào?":webRequested?"Chưa có công thức Internet.":generalRequested?generalFallback:recipeRequested?"Chưa có bản nháp đúng yêu cầu. Bạn thử ghi rõ tên món, điều kiện nấu hoặc tạo thủ công nhé.":deterministicAnswer(data,facts);
+        let recipeDraft=null,recipeDrafts=[],recipeModelStatus=null,webRecipes=[],webTranslated=false;
+        const generalFallback=foodAdvice?"Xin lỗi, hiện mình chưa tìm được câu trả lời phù hợp. Bạn thử nói rõ tên món, nguyên liệu hoặc cách chế biến muốn tìm hiểu nhé.":"Xin lỗi, hiện mình chưa tìm được câu trả lời phù hợp. Bạn thử nêu rõ chủ đề hoặc phần thông tin cụ thể muốn biết nhé.";
+        let answer=openRecipeTask?"Đang xử lý yêu cầu công thức.":guideRequested?appGuideAnswer:referenceRequest?"Bạn muốn soạn công thức nào?":webRequested?"Chưa có công thức Internet.":generalRequested?generalFallback:recipeRequested?"Chưa có bản nháp đúng yêu cầu. Bạn thử ghi rõ tên món, điều kiện nấu hoặc tạo thủ công nhé.":deterministicAnswer(data,facts);
         let provider=guideRequested?"guide":referenceRequest?"reference":webRequested?"web":"algorithm";
         const runtimeStatus=config.ollamaLocalEnabled&&!selectedProvider?ollamaRuntimeStatus(config):geminiRuntimeStatus(config);
         let providerStatus=!selectedProvider?runtimeStatus:
           !b.allow_provider?"not_consented":
           selectedProvider==="gemini"&&!b.synthetic_data?"synthetic_required":"provider_unavailable";
-        if(guideRequested)providerStatus="app_guide";
+        if(openRecipeTask){
+          // Explicitly bounded, independent of inventory, with recipe-level
+          // validation rather than rejecting the whole response over a word.
+          try{
+            let canCall=providerReady&&!openRecipeTask.reuse;
+            if(canCall){try{checkProviderRate(actor(r));}catch{canCall=false;}}
+            const result=await withLocalModel(canCall?"ollama":null,()=>composeRecipeWorkflow(config,openRecipeTask,prepared.openRecipeSettings,{allowModel:canCall,sensitiveValues:modelSensitiveValues(r)}));
+            recipeDrafts=result.drafts;provider=result.provider;providerStatus=result.status;recipeModelStatus=result.model_status??(!canCall?"not_called":null);
+            if(recipeDrafts.length){
+              const prefix=provider==="ollama"?"Mình đã soạn":"Mình có các công thức mẫu tham khảo";
+              answer=prefix+" "+recipeDrafts.length+" công thức"+(openRecipeTask.topic==="canh"?" món canh":"")+" theo yêu cầu, độc lập với kho hiện tại.\n"+
+                recipeDrafts.map((d,i)=>(i+1)+". **"+d.name+"** ("+d.cook_minutes+" phút, "+d.base_servings+" phần)").join("\n")+
+                (recipeDrafts.length<openRecipeTask.requestedCount?"\n\nHiện có "+recipeDrafts.length+" công thức phù hợp; mình không tự bịa thêm món.":"")+
+                (recipeDrafts.some(d=>d.source==="sample")?"\n\n"+(provider==="ollama"?"Một số món dùng công thức mẫu Bếp Nhà vì AI chưa soạn được bản nháp hợp lệ.":"Đây là công thức mẫu Bếp Nhà, không phải kết quả AI hoặc tra cứu Internet."):"")+
+                (recipeDrafts.some(d=>d.dislikedFoodNames?.length)?"\n\nCó món dùng nguyên liệu không thích; có thể cân nhắc nếu bạn muốn, không phải món bị cấm.":"")+
+                "\n\nXem từng công thức bên dưới, kiểm tra và lưu riêng nếu muốn. Chưa thay đổi kho hoặc thư viện.";
+            }else{
+              answer="Mình chưa soạn được công thức đáp ứng đúng món và điều kiện cần tránh. Bạn có thể chọn một món cụ thể để mình thử lại; không tự chuyển sang danh sách món trong kho.";
+              providerStatus="recipe_needs_names";
+            }
+          }catch(e){provider="recipe_samples";providerStatus=e.providerStatus??"recipe_needs_names";answer="Chưa thể soạn công thức đúng yêu cầu lúc này. Bạn có thể thử lại; mình không đổi sang món trong kho.";}
+        }
+        else if(guideRequested)providerStatus="app_guide";
         else if(referenceRequest){
           // Multi-draft creation must not invent a single recipe. Preserve the
           // exact previous source cards and let the user choose one at a time.
@@ -1256,11 +1318,11 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
                 (preferences.length?"Đã đối chiếu khẩu vị và điều kiện nấu.\n\n":"")+
                 (webRecipes.some(x=>x.dislikedFoodNames?.length)?"Chỉ tìm thấy lựa chọn phụ có nguyên liệu không thích; bạn có thể đổi từ khóa.\n\n":"")+
                 "Tên món và nguyên liệu giữ đúng theo nguồn gốc. Chưa kiểm tra lượng tồn; hãy xem công thức và thành phần trước khi lưu.";
-            }else answer="Nguồn TheMealDB chưa có công thức phù hợp với từ khóa và điều kiện khẩu vị/kiêng đã chọn trong các kết quả đã tra cứu. Bạn có thể đổi tên món hoặc nhóm ẩm thực; không tự bỏ điều kiện cần tránh.";
+            }else answer="Nguồn TheMealDB chưa có công thức phù hợp với từ khóa và điều kiện khẩu vị/kiêng đã chọn trong các kết quả đã tra cứu. Bạn có thể đổi tên món hoặc chọn Tự động và yêu cầu AI soạn công thức tham khảo (không phải nguồn Internet); không tự bỏ điều kiện cần tránh.";
           }catch(e){
             providerStatus=e.providerStatus??(e.code==="AI_RATE_LIMIT"?"web_rate_limited":"web_unavailable");
             const reasons={web_disabled:"Tra cứu Internet hiện tắt hoặc không chạy ở môi trường localhost.",web_query_unsupported:"Chưa nhận diện được tên món hoặc nguyên liệu trong danh mục tìm kiếm. Thử tên món phổ biến (phở bò, mì Ý, salad), món chay hoặc ẩm thực Nhật/Hàn/Việt.",web_rate_limited:"Bạn đã gửi nhiều yêu cầu tìm kiếm. Hãy thử lại sau ít phút.",web_unavailable:"Không thể kết nối nguồn TheMealDB lúc này. Kiểm tra Internet hoặc thử lại sau."};
-            answer=(reasons[providerStatus]??reasons.web_unavailable)+" Không có nguồn được xác minh, nên mình không bịa công thức hoặc liên kết.";
+            answer=(reasons[providerStatus]??reasons.web_unavailable)+" Không có nguồn được xác minh, nên mình không bịa liên kết. Bạn có thể chọn Tự động và hỏi “Soạn công thức món …” để nhận bản nháp tham khảo bằng AI.";
           }
         }
         else if(recipeRequested&&!draftAllowed)providerStatus="draft_viewer";
@@ -1277,7 +1339,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
               provider=selectedProvider;providerStatus="success";
             }else{
             const input={
-              question:b.content,context:generalRequested?{...buildGeneralContext(data,facts,b),...(prepared.priorSourceRecipes?.length?{prior_public_recipes:prepared.priorSourceRecipes}:{})}:buildProviderContext(facts,data,b,{compact:selectedProvider==="ollama"}),history,
+              question:b.content,context:generalRequested?{...(foodAdvice?buildGeneralContext(data,facts,b):{scope:"general_cooking_knowledge",topic_scope:"general_knowledge"}),...(prepared.priorSourceRecipes?.length?{prior_public_recipes:prepared.priorSourceRecipes}:{}),...(prepared.priorOpenRecipes?.length?{prior_drafts:prepared.priorOpenRecipes}:{})}:buildProviderContext(facts,data,b,{compact:selectedProvider==="ollama"}),history,
               sensitiveValues:[r.actor.display_name,r.auth?.email,r.get("Authorization")?.replace(/^Bearer /i,"")],
             };
             answer=await withLocalModel(selectedProvider,()=>selectedProvider==="ollama"?generateOllamaAnswer(config,input):generateChatAnswer(config,input));
@@ -1285,7 +1347,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
             // text containing a blocked food/group, while verified cards remain authoritative.
             const groups=classifyFood(answer).groups;
             const answerWords=" "+normalized(answer)+" ";
-            if(generalRequested&&(!matchesExplicitDish(b.content,answer)||/https?:\/\/|www\.|(?:tim thay|tra cuu) (?:tren|tu) (?:mang|internet)/i.test(normalized(answer).normalize("NFD").replace(/\p{M}/gu,"")))){
+            if(generalRequested&&((foodAdvice&&!matchesExplicitDish(b.content,answer))||/https?:\/\/|www\.|(?:tim thay|tra cuu) (?:tren|tu) (?:mang|internet)/i.test(normalized(answer).normalize("NFD").replace(/\p{M}/gu,"")))){
               answer="Mình chưa tạo được câu trả lời đúng món bạn hỏi. Bạn muốn mình thử lại hoặc mô tả kỹ hơn món đó không?";
               providerStatus="answer_relevance";
             }else if((plantBasedOnly&&containsAnimalFood(answer)) || groups.some(g=>data.dietaryGroups.includes(g)) ||
@@ -1294,10 +1356,10 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
             } else {
               const choices=assistantRecipeChoices(data);
               const mentionsDislike=containsSoftDislike(answer,data.savedPreferences?.disliked);
-              if(mentionsDislike&&(generalRequested||choices.softAlternatives||(!choices.ranked.length&&!choices.nearMatches.length))) {
+              if(mentionsDislike&&!generalRequested&&(choices.softAlternatives||(!choices.ranked.length&&!choices.nearMatches.length))) {
                 answer=generalRequested?"Mình chưa đưa ra được gợi ý đúng khẩu vị bạn đã lưu. Bạn thử yêu cầu món hoặc nguyên liệu khác nhé.":deterministicAnswer(data,facts);providerStatus="preference_guard";
               }else {
-                if(mentionsDislike)answer+="\n\nLưu ý: Một số nguyên liệu trên đã lưu là không thích. Chỉ cân nhắc nếu người ăn muốn.";
+                if(mentionsDislike&&!generalRequested)answer+="\n\nLưu ý: Một số nguyên liệu trên đã lưu là không thích. Chỉ cân nhắc nếu người ăn muốn.";
                 provider=selectedProvider;providerStatus="success";
               }
             }
@@ -1311,7 +1373,7 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
         }
         if(provider==="algorithm"&&generalRequested){
           const reason={
-            not_consented:"Bạn đã tắt AI.",ollama_unavailable:"Ollama chưa chạy hoặc không phản hồi.",ollama_timeout:"Ollama trả lời quá thời gian.",ollama_missing_model:"Model Ollama chưa được tải đầy đủ.",ollama_busy:"Ollama đang xử lý yêu cầu khác.",ollama_rate_limited:"Bạn đã đạt giới hạn gọi AI.",
+            not_consented:"Bạn đã tắt AI.",synthetic_required:"Chế độ Gemini thử nghiệm cần dữ liệu giả lập.",ollama_unavailable:"Ollama chưa chạy hoặc không phản hồi.",ollama_timeout:"Ollama trả lời quá thời gian.",ollama_missing_model:"Model Ollama chưa được tải đầy đủ.",ollama_busy:"Ollama đang xử lý yêu cầu khác.",ollama_rate_limited:"Bạn đã đạt giới hạn gọi AI.",rate_limited:"Bạn đã đạt giới hạn gọi AI.",
             answer_relevance:"Câu trả lời AI chưa đúng món bạn hỏi.",dietary_guard:"Câu trả lời AI chưa đáp ứng điều kiện kiêng.",preference_guard:"Câu trả lời AI chưa đúng khẩu vị.",
           }[providerStatus]??"AI chưa sẵn sàng hoặc không trả lời hợp lệ.";
           answer=reason+" "+generalFallback;
@@ -1327,10 +1389,11 @@ export function routes(db, config, { notify = () => {}, storage } = {}) {
           ...(selectedProvider?{requested_provider:selectedProvider}:{}),
           provider_status:providerStatus,
           ...(recipeRequested?{recipe_requested:true}:{}),
+          ...(openRecipeTask?{intent:"recipe_workflow",recipe_drafts:recipeDrafts,requested_recipe_count:openRecipeTask.requestedCount,...(recipeModelStatus?{recipe_model_status:recipeModelStatus}:{})}:{}),
           ...(guideRequested?{intent:"app_guide"}:{}),
           ...(webRequested?{intent:"web_recipe",web_recipes:webRecipes,web_translated:webTranslated}:{}),
           ...(referenceRequest?{intent:"recipe_reference",web_recipes:webRecipes,reference_candidates:refs??[]}:{}),
-          ...(generalRequested?{intent:"general_cooking"}:{}),
+          ...(generalRequested?{intent:"general_cooking",topic_scope:foodAdvice?"cooking":"general_knowledge"}:{}),
           ...(plantBasedOnly?{plant_based_only:true}:{}),
           ...(recipeDraft?{recipe_draft:recipeDraft}:{}),
           provider_context_version:1,

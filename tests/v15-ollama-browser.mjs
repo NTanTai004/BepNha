@@ -30,22 +30,24 @@ try{
  assert.equal(await dialog.getByRole('checkbox',{name:/đồng ý|đủ 18 tuổi/i}).count(),0);
  await input.fill('QA-LOCAL-FIRST');await send.click();
  await dialog.getByText('AI cục bộ đang suy nghĩ…',{exact:true}).waitFor();
- await dialog.getByText('AI cục bộ · gợi ý tham khảo',{exact:true}).waitFor();
+ await dialog.getByText('AI cục bộ · trò chuyện',{exact:true}).waitFor();
  assert.equal(await dialog.locator('.assistant-text strong').last().innerText(),'Gợi ý AI cục bộ thử nghiệm');
  // Turn 2 uses same history, button is restored only after first response arrives.
  await input.fill('QA-LOCAL-SECOND');await send.click();
- await page.waitForFunction(()=>[...document.querySelectorAll('.message-meta')].filter(x=>x.textContent==='AI cục bộ · gợi ý tham khảo').length===2);
+ await page.waitForFunction(()=>[...document.querySelectorAll('.message-meta')].filter(x=>x.textContent==='AI cục bộ · trò chuyện').length===2);
  console.log('PASS V15-LOCAL-UI-01 automatic two-turn local chat and rich label on phone');
  await dialog.getByRole('button',{name:'Chuyển sang thuật toán kho'}).click();
+ await dialog.getByRole('combobox',{name:'Nguồn gợi ý'}).selectOption('pantry');
  await input.fill('QA-LOCAL-OPTOUT');await send.click();
  await dialog.getByText('Thuật toán kho · không phải AI cục bộ',{exact:true}).waitFor();
  await dialog.getByRole('button',{name:'Đóng',exact:true}).click();
  await page.getByRole('button',{name:'Trợ lý Bếp Nhà',exact:true}).click();
  await dialog.getByRole('button',{name:'Bật tự động AI cục bộ'}).click();
  await dialog.getByText('AI cục bộ tự động',{exact:true}).waitFor();
+ await dialog.getByRole('combobox',{name:'Nguồn gợi ý'}).selectOption('auto');
  await input.fill('QA-OLLAMA-OFFLINE');await send.click();
- await dialog.getByText(/Ollama chưa chạy hoặc không trả lời được/).waitFor();
- assert.equal(await dialog.getByText('AI cục bộ · gợi ý tham khảo',{exact:true}).count(),2);
+ await dialog.getByText(/Ollama chưa chạy hoặc không (?:trả lời được|phản hồi)/).waitFor();
+ assert.equal(await dialog.getByText('AI cục bộ · trò chuyện',{exact:true}).count(),2);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
  assert.deepEqual(errors,[]);
  console.log('PASS V15-LOCAL-UI-02 opt-out persistence, reenable and explicit fallback; no mobile overflow');

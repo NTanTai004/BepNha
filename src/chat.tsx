@@ -1049,18 +1049,18 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
             <div className="assistant-emblem"><ChefHat size={35}/><Sparkles size={18}/></div>
             <span className="assistant-eyebrow">BẾP NHÀ · TRỢ LÝ CỦA BẠN</span>
             <h3>Chào bạn, hôm nay mình ăn gì nhé?</h3>
-            <p>Hỏi mình về món ăn, cách nấu, nguyên liệu còn trong kho hoặc lên thực đơn cho cả nhà.</p>
+            <p>Hỏi mình bất cứ điều gì. Mình cũng có thể giúp bạn tìm và lập công thức, kiểm tra kho hoặc lên thực đơn cho cả nhà.</p>
             <div className="assistant-prompts">{suggestions.map(item=><button key={item.title} className="assistant-prompt" onClick={()=>{updateText(item.prompt);if(item.goal)setGoal(item.goal);setRecipeSource(item.title==="Khám phá trên Internet"?"web":"auto");composer.current?.focus();}}><span className="assistant-prompt-icon">{item.icon}</span><span><b>{item.title}</b><small>{item.detail}</small></span><ArrowUp size={15} className="assistant-prompt-arrow"/></button>)}</div>
           </div>
         ):(
           <>{[...visible].reverse().map(m=>{
             const own=m.role==="user", gemini=m.structured_result?.provider==="gemini", local=m.structured_result?.provider==="ollama", guide=m.structured_result?.provider==="guide", web=m.structured_result?.provider==="web"||m.structured_result?.provider==="reference",
-              general=m.structured_result?.intent==="general_cooking",reference=m.structured_result?.provider==="reference",
+              general=m.structured_result?.intent==="general_cooking",recipeWorkflow=m.structured_result?.intent==="recipe_workflow",reference=m.structured_result?.provider==="reference",
               dietary=m.structured_result?.saved_preferences,hasDietary=Boolean(dietary?.excluded?.length||dietary?.liked?.length||dietary?.disliked?.length||m.structured_result?.dietary_groups?.length||m.structured_result?.temporary_food_names?.length||m.structured_result?.dietary_excluded_count||m.structured_result?.dietary_review?.length);
             return <div className={"message-row assistant-message "+(own?"own":"")} key={m.id}>
               {!own&&<div className="assistant-avatar"><Sparkles size={17}/></div>}
               <div className="message-wrap">
-                <span className="message-meta">{own?"Bạn":guide?"Hướng dẫn Bếp Nhà":reference?"Công thức từ nguồn đã chọn":web?"Nguồn Internet · TheMealDB":general?(local?"AI cục bộ · kiến thức nấu ăn":gemini?"Gemini · kiến thức nấu ăn":"Chưa có câu trả lời AI"):m.structured_result?.recipe_requested&&!m.structured_result?.recipe_draft?"Chưa có bản nháp":gemini?"Gemini · gợi ý tham khảo":local?"AI cục bộ · gợi ý tham khảo":m.structured_result?.requested_provider==="ollama"?"Thuật toán kho · không phải AI cục bộ":"Thuật toán kho · không phải Gemini"}</span>
+                <span className="message-meta">{own?"Bạn":guide?"Hướng dẫn Bếp Nhà":reference?"Công thức từ nguồn đã chọn":recipeWorkflow?(local?"AI cục bộ · công thức mới":m.structured_result?.recipe_drafts?.length?"Công thức mẫu Bếp Nhà · không phải AI":"Chưa có công thức phù hợp"):web?"Nguồn Internet · TheMealDB":general?(local?(m.structured_result?.topic_scope==="general_knowledge"?"AI cục bộ · trò chuyện":"AI cục bộ · kiến thức nấu ăn"):gemini?"Gemini · kiến thức nấu ăn":"Chưa có câu trả lời AI"):m.structured_result?.recipe_requested&&!m.structured_result?.recipe_draft?"Chưa có bản nháp":gemini?"Gemini · gợi ý tham khảo":local?"AI cục bộ · gợi ý tham khảo":m.structured_result?.requested_provider==="ollama"?"Thuật toán kho · không phải AI cục bộ":"Thuật toán kho · không phải Gemini"}</span>
                 <div className="bubble">
                   {own?<p>{m.content}</p>:<AssistantText content={m.content}/>}
                   {!own&&(gemini||local)&&!general&&m.structured_result?.expiry_focus&&<small className="assistant-caution">Kiểm tra nguyên liệu và nhãn thực tế.</small>}
@@ -1075,17 +1075,19 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                       {space.role!=="viewer"&&<button type="button" className="btn secondary" disabled={a.busy} onClick={()=>void sendQuestion("Soạn công thức cho món "+r.title,String(r.id))}>Soạn công thức này</button>}
                     </section>)}
                   </div>}
-                  {!own&&m.structured_result?.recipe_draft&&<section className="line-editor stack" aria-label="Bản nháp công thức AI">
-                    <b>{m.structured_result.recipe_draft.name}</b>
-                    <small>{m.structured_result.recipe_draft.source==="web"?"Khẩu phần, thời gian: cần kiểm tra":m.structured_result.recipe_draft.base_servings+" phần · "+m.structured_result.recipe_draft.cook_minutes+" phút"}</small>
-                    <ul>{(m.structured_result.recipe_draft.ingredients??[]).map((i:Row,index:number)=><li key={index}>{i.raw??(i.food_name+": "+number(i.quantity_base)+" "+i.unit_symbol)}{i.optional?" (tùy chọn)":""}{i.warning&&<small> · {i.warning}</small>}</li>)}</ul>
-                    <details><summary>Xem cách làm</summary><ol>{(m.structured_result.recipe_draft.steps??[]).map((step:string,index:number)=><li key={index}>{step}</li>)}</ol></details>
-                    {m.structured_result.recipe_draft.source_url&&<a className="link" href={m.structured_result.recipe_draft.source_url} target="_blank" rel="noopener noreferrer">Mở công thức nguồn ↗</a>}
-                    <small className="muted">{savedDrafts[m.id]?"Đã lưu công thức trong thư viện.":"Bản nháp chưa lưu. Kiểm tra thành phần và lượng trước khi nấu."}</small>
-                    {space.role!=="viewer"&&(savedDrafts[m.id]
-                      ?<button className="btn secondary" disabled={a.busy} onClick={()=>setSchedule({...savedDrafts[m.id],servings:Number(savedDrafts[m.id].base_servings),dinerIds:m.structured_result.diner_ids})}>Lên món từ công thức đã lưu</button>
-                      :<button className="btn primary" disabled={a.busy} onClick={()=>setReviewRecipe({messageId:m.id,draft:m.structured_result.recipe_draft,dinerIds:m.structured_result.diner_ids})}>Kiểm tra và lưu công thức</button>)}
-                  </section>}
+                  {!own&&((m.structured_result?.recipe_drafts??(m.structured_result?.recipe_draft?[m.structured_result.recipe_draft]:[])) as Row[]).map((draft:Row,index:number)=>{
+                    const draftKey=m.structured_result?.recipe_drafts?m.id+":"+index:m.id;
+                    return <section className="line-editor stack" aria-label="Bản nháp công thức AI" key={draftKey}>
+                    <b>{draft.name}</b>
+                    <small>{draft.source==="web"?"Khẩu phần, thời gian: cần kiểm tra":draft.base_servings+" phần · "+draft.cook_minutes+" phút"}{draft.source==="sample"?" · công thức mẫu":""}</small>
+                    <ul>{(draft.ingredients??[]).map((i:Row,j:number)=><li key={j}>{i.raw??(i.food_name+": "+number(i.quantity_base)+" "+i.unit_symbol)}{i.optional?" (tùy chọn)":""}{i.warning&&<small> · {i.warning}</small>}</li>)}</ul>
+                    <details><summary>Xem cách làm</summary><ol>{(draft.steps??[]).map((step:string,j:number)=><li key={j}>{step}</li>)}</ol></details>
+                    {draft.source_url&&<a className="link" href={draft.source_url} target="_blank" rel="noopener noreferrer">Mở công thức nguồn ↗</a>}
+                    <small className="muted">{savedDrafts[draftKey]?"Đã lưu công thức trong thư viện.":"Bản nháp chưa lưu. Kiểm tra thành phần và lượng trước khi nấu."}</small>
+                    {space.role!=="viewer"&&(savedDrafts[draftKey]
+                      ?<button className="btn secondary" disabled={a.busy} onClick={()=>setSchedule({...savedDrafts[draftKey],servings:Number(savedDrafts[draftKey].base_servings),dinerIds:m.structured_result.diner_ids})}>Lên món từ công thức đã lưu</button>
+                      :<button className="btn primary" disabled={a.busy} onClick={()=>setReviewRecipe({messageId:draftKey,draft,dinerIds:m.structured_result.diner_ids})}>Kiểm tra và lưu công thức</button>)}
+                  </section>})}
                   {!own&&(hasDietary||m.structured_result?.snapshot_date)&&<details className="assistant-check-details" open={m.structured_result?.expiry_focus?true:undefined}>
                     <summary>Chi tiết kiểm tra{hasDietary?" · khẩu vị":""}{m.structured_result?.snapshot_date?" · kho":""}</summary>
                     {hasDietary&&<DietaryResult data={m.structured_result}/>}
@@ -1122,7 +1124,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
           {turnFoods.length>0&&<div className="pills">{turnFoods.map(id=><button type="button" className="chip on" key={id} onClick={()=>setTurnFoods(v=>v.filter(x=>x!==id))}>Tránh {dietCatalog.value?.foods?.find((f:Row)=>f.id===id)?.name??"nguyên liệu"} ×</button>)}</div>}
         </div>}
         <form className="assistant-input" onSubmit={send}>
-          <textarea ref={composer} aria-label="Hỏi trợ lý" rows={2} placeholder="Hỏi Bếp Nhà bất cứ điều gì về nấu ăn…" value={text} maxLength={2000} readOnly={a.busy} onChange={e=>updateText(e.target.value)}
+          <textarea ref={composer} aria-label="Hỏi trợ lý" rows={2} placeholder="Hỏi Bếp Nhà bất cứ điều gì…" value={text} maxLength={2000} readOnly={a.busy} onChange={e=>updateText(e.target.value)}
             onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(text.trim()&&!a.busy)e.currentTarget.form?.requestSubmit();}}}/>
           <button className="assistant-send" disabled={a.busy||Boolean(deletingConversation)||!text.trim()} aria-label="Gửi câu hỏi"><ArrowUp size={23}/></button>
         </form>
