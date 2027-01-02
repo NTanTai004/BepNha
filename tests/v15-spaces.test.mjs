@@ -57,7 +57,7 @@ test("v1.5 space deletion HTTP acceptance: confirmation, access, retained data a
     assert.deepEqual((await req(scope+"/ai-conversations")).map(x=>x.id),[ownerAI]);
     assert.deepEqual((await req(scope+"/ai-conversations",{user:1})).map(x=>x.id),[memberAI]);
     custom=(await post(scope+"/foods",{name:"Synthetic private food",category_id:cat.categories[0].id,base_unit_id:g.id})).id;
-    for(const user of [0,1])await req(scope+"/preferences/foods",{method:"PUT",user,body:{food_id:custom,preference:"like"}});
+    for(const user of [0,1])await req(scope+"/preferences/foods",{method:"PUT",user,body:{food_id:custom,preference:"like"},status:410});
     await req("/me/notification-preferences",{method:"PUT",body:{kind:"expiry",in_app_enabled:true,push_enabled:true}});
     subscription=(await post("/push-subscriptions",{endpoint:"https://fcm.googleapis.com/fcm/send/v15-fixture",keys:{p256dh:"A".repeat(87),auth:"B".repeat(22)}})).id;
     await generateReminders({tx:fn=>db.tx(fn,"bep_nha_worker")});
@@ -79,7 +79,7 @@ test("v1.5 space deletion HTTP acceptance: confirmation, access, retained data a
     for(const user of [0,1]){
       for(const suffix of ["/inventory","/catalog","/chat/messages","/ai-conversations"])await req(scope+suffix,{user,status:403});
       await req(scope+"/ai-conversations/"+(user?memberAI:ownerAI)+"/messages",{user,status:403});
-      assert.ok(!(await req("/me/food-preferences",{user})).some(p=>p.food_id===custom));
+      await req("/me/food-preferences",{user,status:410});
       assert.ok(!(await req("/notifications",{user})).some(n=>n.space_id===space));
     }
     await req("/notifications/"+oldNotification,{method:"PATCH",status:403});

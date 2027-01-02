@@ -72,11 +72,8 @@ test("Screenshot search+followup over HTTP: three exact source cards, one source
   ollamaFetch:()=>assert.fail("Verified source lookup/reference must not invent or translate recipes using a model."),
  });
  const p=paths[0],catalog=await req(p+"/catalog");
- for(const [name,preference] of [["Cá","dislike"],["Sữa tươi","avoid"],["Chuối","avoid"]]){
-   await req(p+"/preferences/foods",{food_id:catalog.foods.find(x=>x.name===name).id,preference},0,"PUT");
- }
  const beforeR=await req(p+"/recipes"),beforeStock=await req(p+"/inventory");
- const web=await ask(askFried);
+ const web=await ask(askFried,{temporaryFoodIds:[catalog.foods.find(f=>f.name==="Sữa tươi").id]});
  assert.deepEqual(web.structured_result.web_recipes.map(x=>x.title),chosen.map(x=>x.strMeal));
  assert(!web.structured_result.web_recipes.some(x=>x.title_vi));assert.equal(web.structured_result.snapshot_date,null);
  const follow=await ask(askThree,{recipe_source:"web"});
@@ -106,7 +103,7 @@ test("Screenshot search+followup over HTTP: three exact source cards, one source
  assert(!more.structured_result.recipe_draft);
  assert.deepEqual(more.structured_result.web_recipes.map(x=>x.title),chosen.map(x=>x.strMeal),"preserve group after one draft");
  onlyOne=true;
- const one=await ask(askFried);assert.equal(one.structured_result.web_recipes.length,1);
+ const one=await ask(askFried,{temporaryFoodIds:[catalog.foods.find(f=>f.name==="Sữa tươi").id]});assert.equal(one.structured_result.web_recipes.length,1);
  const askThreeAgain=await ask(askThree);assert.equal(askThreeAgain.structured_result.web_recipes.length,1);
  assert.match(askThreeAgain.content,/có 1 món/);assert(!askThreeAgain.structured_result.recipe_draft);
 });
@@ -121,14 +118,13 @@ test("General cooking asks model for current question plus preferences and conte
    const content=body.messages.at(-1).content;
    assert.match(content,/"scope":"general_cooking_knowledge"/);
    assert(!content.includes('"inventory"')&&!content.includes('"recipes"'));
-   assert.match(content,/"name":"Sữa tươi","rule":"exclude"/);
-   assert.match(content,/"name":"Cá","rule":"dislike"/);
+   assert.doesNotMatch(content,/"name":"Sữa tươi","rule":"exclude"/);
+   assert.doesNotMatch(content,/"name":"Cá","rule":"dislike"/);
    const answer=mode==="wrong"?"Canh rau củ và cơm trắng rất ngon.":content.includes("nồi chiên")?"Có thể dùng nồi chiên không dầu cho gà rán; kiểm tra độ chín.":"Để làm gà rán, áo bột rồi chiên chín, để ráo dầu.";
    return Response.json({model,done:true,message:{role:"assistant",content:JSON.stringify({answer})}});
   },
  });
  const p=paths[0],catalog=await req(p+"/catalog");
- for(const [name,preference] of [["Cá","dislike"],["Sữa tươi","avoid"]])await req(p+"/preferences/foods",{food_id:catalog.foods.find(x=>x.name===name).id,preference},0,"PUT");
  const first=await ask("Cách làm gà rán giòn tại nhà");
  assert.equal(first.structured_result.provider,"ollama");assert.equal(first.structured_result.intent,"general_cooking");
  assert.equal(first.structured_result.snapshot_date,null);assert.deepEqual(first.structured_result.ranked,[]);

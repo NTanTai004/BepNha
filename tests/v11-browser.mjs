@@ -158,37 +158,23 @@ try{
   assert.ok(!(await api(scope+'/recipes')).some(r=>r.id===created.id));
   return 'Chọn đồng thời 2 nguyên liệu bằng checkbox; lưu, sửa tên, xác nhận xóa; trạng thái SQL phản ánh đúng.';
  });
- await group('V11-UI-07','Select multiple preference foods across search filters; save once',async()=>{
-  await nav('Cài đặt');
-  const prefs=page.getByRole('group',{name:/Thực phẩm \(/});
-  await prefs.getByRole('checkbox',{name:'Gạo trắng',exact:true}).check();
-  await page.getByLabel('Tìm thực phẩm cho khẩu vị',{exact:true}).fill('Cà rốt');
-  await prefs.getByRole('checkbox',{name:'Cà rốt',exact:true}).check();
-  await page.getByText('Thực phẩm (2 đã chọn)',{exact:true}).waitFor();
-  await page.getByLabel('Sở thích',{exact:true}).selectOption('like');await btn('Lưu khẩu vị').click();
-  let saved=[];for(let i=0;i<25;i++){saved=await api('/me/food-preferences');if(saved.filter(x=>x.preference==='like').length>=2)break;await sleep(200);}
-  assert.ok(saved.some(x=>x.name==='Gạo trắng'&&x.preference==='like'));assert.ok(saved.some(x=>x.name==='Cà rốt'&&x.preference==='like'));
-  return 'Tìm kiếm không làm mất lựa chọn trước đó; một lần lưu cập nhật cả hai khẩu vị.';
+ await group('V11-UI-07','Saved food preference interface retired',async()=>{
+  await nav('Cài đặt');assert.equal(await page.getByLabel('Tìm thực phẩm cho khẩu vị').count(),0);
+  assert.equal(await page.getByText('Khẩu vị của riêng bạn',{exact:true}).count(),0);
  });
- await group('V12-UI-01','Persistent dietary groups in Settings and shared recipe ranking with review notice',async()=>{
-  await nav('Cài đặt');
-  const prefs=page.getByRole('group',{name:'Nhóm cần tránh đã lưu',exact:true});
+ await group('V12-UI-01','Current-turn dietary controls remain on recommendation page',async()=>{
+  await nav('Gợi ý món');
+  const prefs=page.getByRole('group',{name:'Điều kiện kiêng lần này',exact:true});
   await prefs.getByRole('checkbox',{name:/Kiêng cá và chế phẩm/}).check();
   await prefs.getByRole('checkbox',{name:/Không ăn cay/}).check();
-  await btn('Lưu nhóm cần tránh').click();
-  for(let i=0;i<25;i++){if((await api('/me')).preferences.dietary_groups?.length===2)break;await sleep(200)}
-  assert.deepEqual((await api('/me')).preferences.dietary_groups,['fish','spicy']);
-  await nav('Gợi ý món');await page.getByText('Điều kiện đã áp dụng',{exact:true}).waitFor();
-  assert.ok(await page.getByText('Kiêng cá và chế phẩm từ cá',{exact:true}).count()>=1);
-  await shot('v12-dietary-profile');
-  await nav('Cài đặt');await prefs.getByRole('checkbox',{name:/Kiêng cá và chế phẩm/}).uncheck();await prefs.getByRole('checkbox',{name:/Không ăn cay/}).uncheck();
-  await btn('Lưu nhóm cần tránh').click();
-  for(let i=0;i<25;i++){if((await api('/me')).preferences.dietary_groups?.length===0)break;await sleep(200)}
-  assert.deepEqual((await api('/me')).preferences.dietary_groups,[]);
+  await page.getByText('Điều kiện đã áp dụng',{exact:true}).waitFor();
+  assert.equal((await api('/me')).preferences.dietary_groups,undefined);
+  await prefs.getByRole('checkbox',{name:/Kiêng cá và chế phẩm/}).uncheck();
+  await prefs.getByRole('checkbox',{name:/Không ăn cay/}).uncheck();
  });
  await group('V12-UI-02','Chat detects groups, allows edit before submitting, displays actual used rules without changing profile',async()=>{
   await page.getByRole('button',{name:'Trợ lý Bếp Nhà',exact:true}).click();
-  const textbox=dialog().getByRole('textbox',{name:'Hỏi trợ lý'});await textbox.fill('Hôm nay nấu cho 3 người, không cá, không cay, dưới 30 phút');
+  const textbox=dialog().getByRole('textbox',{name:'Hỏi trợ lý'});await textbox.fill('Hôm nay nấu từ kho cho 3 người, không cá, không cay, dưới 30 phút');
   const picker=dialog().getByRole('group',{name:'Điều kiện kiêng của lượt hỏi này'});
   const fish=picker.getByRole('checkbox',{name:/Kiêng cá và chế phẩm/}),spicy=picker.getByRole('checkbox',{name:/Không ăn cay/});
   assert.ok(await fish.isChecked());assert.ok(await spicy.isChecked());
@@ -201,7 +187,7 @@ try{
   if(await checks.getAttribute('open')===null)await checks.locator('summary').first().click();
   await dialog().getByText('Điều kiện đã áp dụng',{exact:true}).waitFor({timeout:20000});
   assert.ok(await dialog().getByText('Kiêng cá và chế phẩm từ cá',{exact:true}).count()>=1);
-  assert.deepEqual((await api('/me')).preferences.dietary_groups,[]);
+  assert.deepEqual((await api('/me')).preferences.dietary_groups,undefined);
   await shot('v12-chat-response');
   await close();
  });
@@ -230,7 +216,7 @@ try{
   assert.equal(await dialog().getByText(/^Gemini · (?:gợi ý tham khảo|kiến thức nấu ăn)$/).count(),2,'second turn did not call automatically');
   await dialog().getByRole('button',{name:'Chuyển sang thuật toán kho'}).click();
   await dialog().getByRole('combobox',{name:'Nguồn gợi ý'}).selectOption('pantry');
-  await text.fill('Tắt AI thử');await text.press('Enter');
+  await text.fill('Tắt AI thử, trong kho còn gì?');await text.press('Enter');
   await dialog().getByText('Thuật toán kho · không phải Gemini',{exact:true}).waitFor();
   await close();
   await page.getByRole('button',{name:'Trợ lý Bếp Nhà',exact:true}).click();

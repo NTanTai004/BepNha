@@ -21,7 +21,6 @@ let browser;
 try{
  const api=async(path,body,method=body===undefined?'GET':'POST')=>{const r=await fetch(base+'/api/v1'+path,{method,headers:{Authorization:'Bearer '+user.token,'Content-Type':'application/json','Idempotency-Key':randomUUID()},...(body===undefined?{}:{body:JSON.stringify(body)})});const data=await r.json();assert(r.ok,JSON.stringify(data));return data};
  await api('/me');const p='/spaces/'+(await api('/spaces')).find(s=>s.kind==='personal').id,cat=await api(p+'/catalog');
- for(const [name,preference] of [['Cá','dislike'],['Sữa tươi','avoid'],['Chuối','avoid']])await api(p+'/preferences/foods',{food_id:cat.foods.find(f=>f.name===name).id,preference},'PUT');
  const beforeR=await api(p+'/recipes'),beforeStock=await api(p+'/inventory');
  const executablePath=process.env.CHROMIUM_EXECUTABLE;
  browser=await chromium.launch({headless:true,...(executablePath?{executablePath,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-zygote','--single-process']}: {})});

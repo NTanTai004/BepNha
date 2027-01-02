@@ -26,7 +26,6 @@ try{
  };
  await api("/me");const p="/spaces/"+(await api("/spaces")).find(x=>x.kind==="personal").id;
  const cat=await api(p+"/catalog");
- for(const [name,preference] of [["Cá","dislike"],["Sữa tươi","avoid"],["Chuối","avoid"]])await api(p+"/preferences/foods",{food_id:cat.foods.find(f=>f.name===name).id,preference},"PUT");
  const before=await api(p+"/recipes"),stock=await api(p+"/inventory");
  const custom=process.env.CHROMIUM_EXECUTABLE;
  browser=await chromium.launch({headless:true,...(custom?{executablePath:custom,args:["--no-sandbox","--disable-dev-shm-usage","--disable-gpu","--no-zygote","--single-process"]}:{})});
@@ -41,13 +40,8 @@ try{
  assert.match(await source.innerText(),/Southern Fried Chicken/);
  assert.doesNotMatch(await source.innerText(),/Chicken & mushroom Hotpot|Cháo gà/);
  assert.equal(queries[0].searchParams.get("s"),"fried chicken");
- const details=dialog.locator(".assistant-check-details").last();
- assert.equal(await details.getAttribute("open"),null);
- assert.equal(await details.getByText("Khẩu vị đã lưu · 1 người ăn").isVisible(),false);
- await details.locator("summary").first().tap();
- assert.equal(await details.getByText("Khẩu vị đã lưu · 1 người ăn").isVisible(),true);
- await details.locator("summary").first().tap();
- console.log("PASS V18-AI-UI-01 fried chicken relevance and compact saved preferences");
+ assert.equal(await dialog.getByText(/Khẩu vị đã lưu/).count(),0);
+ console.log("PASS V18-AI-UI-01 fried chicken relevance; no saved preference display");
  await input.fill("giúp tôi tạo công thức cho 3 món đó");await send.tap();
  await page.waitForFunction(()=>document.querySelectorAll(".assistant-web-recipes").length===2);
  const choices=dialog.locator(".assistant-web-recipes").last();

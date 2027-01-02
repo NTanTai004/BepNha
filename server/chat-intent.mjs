@@ -13,7 +13,7 @@ export function wantsAppGuide(question){
 }
 export const appGuideAnswer = `Mình là trợ lý Bếp Nhà! Mình có thể giúp bạn:
 - Kiểm tra thực phẩm trong kho, tìm nguyên liệu gần đến hạn và gợi ý nên ưu tiên dùng gì.
-- Gợi ý món ăn dựa trên công thức đã lưu, số phần, khẩu vị và lượng nguyên liệu đang có; chỉ ra phần còn thiếu.
+- Gợi ý món ăn dựa trên công thức đã lưu, số phần và lượng nguyên liệu đang có; chỉ ra phần còn thiếu.
 - Tìm công thức mới từ Internet (TheMealDB) kèm nguồn ngay cả khi kho trống, hoặc tạo một bản nháp công thức khi bạn chọn món. Bạn có thể sửa rồi xác nhận lưu vào thư viện.
 - Hỗ trợ lên thực đơn cho một bữa, một ngày hoặc cả tuần, xem nguyên liệu cần mua và giải thích cách sử dụng các chức năng.
 - Hướng dẫn bạn quản lý kho chung, danh sách mua sắm và tùy chỉnh điều kiện nấu.

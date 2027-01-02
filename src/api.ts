@@ -87,7 +87,6 @@ export const goals = [
   ["no_purchase", "Nấu ngay, không cần mua thêm"],
   ["quick", "Nấu nhanh"],
   ["budget", "Tiết kiệm"],
-  ["taste", "Theo khẩu vị"],
 ];
 export const slotNames: Record<string, string> = {
   breakfast: "Bữa sáng",

@@ -58,7 +58,7 @@ test('Live-mode authenticated Ollama draft and direct endpoint: scoped catalog, 
  await api(path+'/intake-batches/'+intake.id+'/confirm',{revision:intake.revision,acknowledge_duplicate_source:false});
  const beforeStock=await api(path+'/inventory'),beforeRecipes=(await api(path+'/recipes')).length;
  const convs=await Promise.all([0,1,2].map(i=>api(path+'/ai-conversations',{title:'Draft private '+i},i)));
- const chat=(i,content,extras={},key=uuid())=>api(path+'/ai-conversations/'+convs[i].id+'/messages',{content,goal:'taste',servings:2,allow_provider:true,synthetic_data:false,...extras},i,200,key);
+ const chat=(i,content,extras={},key=uuid())=>api(path+'/ai-conversations/'+convs[i].id+'/messages',{content,goal:'taste',servings:2,recipe_source:'pantry',allow_provider:true,synthetic_data:false,...extras},i,200,key);
  // User-visible request, one model call and idempotence.
  const key=uuid(),question='Tạo công thức mới từ gạo cho 2 phần';
  const response=await chat(0,question,{},key),draft=response.structured_result.recipe_draft;

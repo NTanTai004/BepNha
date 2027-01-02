@@ -38,7 +38,7 @@ try{
  console.log('PASS V15-LOCAL-UI-01 automatic two-turn local chat and rich label on phone');
  await dialog.getByRole('button',{name:'Chuyển sang thuật toán kho'}).click();
  await dialog.getByRole('combobox',{name:'Nguồn gợi ý'}).selectOption('pantry');
- await input.fill('QA-LOCAL-OPTOUT');await send.click();
+ await input.fill('QA-LOCAL-OPTOUT trong kho còn gì?');await send.click();
  await dialog.getByText('Thuật toán kho · không phải AI cục bộ',{exact:true}).waitFor();
  await dialog.getByRole('button',{name:'Đóng',exact:true}).click();
  await page.getByRole('button',{name:'Trợ lý Bếp Nhà',exact:true}).click();
@@ -55,6 +55,7 @@ try{
  const api=async path=>{const r=await fetch(base+'/api/v1'+path,{headers:{Authorization:'Bearer '+token}});assert.equal(r.status,200);return r.json()};
  const personal=(await api('/spaces')).find(s=>s.kind==='personal');
  const scope='/spaces/'+personal.id, beforeRecipes=(await api(scope+'/recipes')).length,beforeStock=await api(scope+'/inventory');
+ await dialog.getByRole('combobox',{name:'Nguồn gợi ý'}).selectOption('pantry');
  await input.fill('Tạo công thức mới cho 2 phần');await send.click();
  await dialog.getByRole('button',{name:'Kiểm tra và lưu công thức'}).waitFor();
  assert.equal((await api(scope+'/recipes')).length,beforeRecipes);

@@ -14,7 +14,6 @@ const base='http://127.0.0.1:'+server.address().port+'/api/v1';
 try{
  const req=async(path,body,method=body===undefined?'GET':'POST')=>{const r=await fetch(base+path,{method,headers:{Authorization:'Bearer '+user.token,'Content-Type':'application/json','Idempotency-Key':randomUUID()},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(270000)});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data;};
  await req('/me');const space=(await req('/spaces')).find(s=>s.kind==='personal'),p='/spaces/'+space.id,catalog=await req(p+'/catalog');
- for(const [name,preference] of [['Cá','dislike'],['Sữa tươi','avoid'],['Chuối','avoid']])await req(p+'/preferences/foods',{food_id:catalog.foods.find(x=>x.name===name).id,preference},'PUT');
  const inv=await req(p+'/inventory'),recipes=await req(p+'/recipes'),conv=await req(p+'/ai-conversations',{title:'Live local v1.9 replay'});
  const allPrompts=['xin chào, giúp tôi tìm 3 công thức mới liên quan đến món canh và lập công thức cho tôi','canh chua, canh rau củ, canh gà','giúp tôi tìm các công thức mới'];
  const namedOnly=process.argv.includes('--named-only');

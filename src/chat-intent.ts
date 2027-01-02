@@ -13,7 +13,6 @@ export function parseChatIntent(text: string) {
     ],
     [/tiet\s+kiem|re\s+tien|chi\s+phi/, "budget"],
     [/nau\s+nhanh|nhanh\s+gon/, "quick"],
-    [/khau\s+vi|so\s+thich/, "taste"],
   ];
   const goal = goals.find(([pattern]) => pattern.test(n))?.[1];
   const servingsMatch = n.match(

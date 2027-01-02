@@ -9,7 +9,7 @@ const weights = {
   no_purchase: [0.75, 0.1, 0.1, 0.05],
   quick: [0.35, 0.1, 0.1, 0.45],
   budget: [0.4, 0.15, 0.1, 0.05],
-  taste: [0.35, 0.1, 0.45, 0.1],
+  taste: [0.45, 0.35, 0.1, 0.1], // legacy value, equivalent to use_soon
 };
 const n = (x) => Number(x ?? 0);
 const round = (n) => Math.round(n * 1e6) / 1e6;
@@ -158,7 +158,6 @@ export function scoreRecipes(
   return {
     goal,
     servings,
-    savedPreferences,
     ...(plantBasedOnly?{plantBasedOnly:true}:{}),
     dietaryGroups: rules.groups,
     temporaryFoodNames:temporaryFoods.map(f=>f.name),
@@ -236,12 +235,6 @@ export async function suggestions(
 
 export async function loadDietaryPreferences(c,space,actor,memberIds=[],dietaryGroups=[]){
   const users=[...new Set([actor,...memberIds])];
-  const prefs = await all(
-    c,
-    "SELECT p.food_id,p.preference,f.name AS food_name,ARRAY(SELECT fa.alias FROM food_aliases fa WHERE fa.food_id=f.id ORDER BY fa.alias) AS aliases FROM user_food_preferences p JOIN foods f ON f.id=p.food_id JOIN space_members m ON m.user_id=p.user_id JOIN app_users u ON u.id=m.user_id AND u.disabled_at IS NULL WHERE m.space_id=$1 AND m.status='active' AND p.user_id=ANY($2::uuid[]) AND (f.space_id IS NULL OR f.space_id=$1)",
-    [space, users],
-  );
-  const saved = await all(c,"SELECT up.dietary_groups FROM user_preferences up JOIN space_members m ON m.user_id=up.user_id JOIN app_users u ON u.id=m.user_id AND u.disabled_at IS NULL WHERE m.space_id=$1 AND m.status='active' AND up.user_id=ANY($2::uuid[])",[space,users]);
   const memberRows=await all(c,"SELECT m.user_id FROM space_members m JOIN app_users u ON u.id=m.user_id AND u.disabled_at IS NULL WHERE m.space_id=$1 AND m.status='active' AND m.user_id=ANY($2::uuid[])",[space,users]);
-  return {prefs,activeUsers:memberRows.map(x=>x.user_id),groups:uniqueGroups([...dietaryGroups,...saved.flatMap(x=>x.dietary_groups??[])])};
+  return {prefs:[],activeUsers:memberRows.map(x=>x.user_id),groups:uniqueGroups(dietaryGroups)};
 }

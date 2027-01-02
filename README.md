@@ -2,11 +2,11 @@
 
 **Xây dựng ứng dụng website quản lý thực phẩm và hỗ trợ đề xuất thực đơn thông minh**
 
-**Phiên bản 1.9.0** · Tiếng Việt · Web responsive/PWA · React + Node.js + PostgreSQL
+**Phiên bản 1.10.0** · Tiếng Việt · Web responsive/PWA · React + Node.js + PostgreSQL
 
-Bếp Nhà là đồ án phát triển ứng dụng cho cá nhân và hộ gia đình nhằm quản lý thực phẩm đang có, giảm lãng phí do quên hạn sử dụng, lựa chọn món phù hợp với nguyên liệu và khẩu vị, tổ chức thực đơn và mua sắm. Các thành viên có thể cùng dùng một kho và nhắn tin trong nhóm, trong khi khẩu vị và hội thoại AI của mỗi tài khoản vẫn riêng biệt.
+Bếp Nhà là đồ án phát triển ứng dụng cho cá nhân và hộ gia đình nhằm quản lý thực phẩm đang có, giảm lãng phí do quên hạn sử dụng, lựa chọn món phù hợp với nguyên liệu và điều kiện nấu của lượt này, tổ chức thực đơn và mua sắm. Các thành viên có thể cùng dùng một kho và nhắn tin trong nhóm, trong khi hội thoại AI của mỗi tài khoản vẫn riêng biệt.
 
-[Truy cập mã nguồn](https://github.com/NTanTai004/BepNha) · [Mã nguồn v1.5 đã kiểm thử](https://github.com/NTanTai004/BepNha/tree/81472f986ae65a7d5faca2e0b97e7ad6d812f1f8) · [Bản cập nhật v1.9](docs/V19_AI_WORKFLOW.md) · [Bản cập nhật v1.8](docs/V18_UPDATE.md) · [Bản cập nhật v1.7](docs/V17_RECIPE_WEB_PERSONALIZATION.md) · [Bản cập nhật v1.6](docs/V16_CHAT_UPDATE.md) · [GitHub Actions](https://github.com/NTanTai004/BepNha/actions)
+[Truy cập mã nguồn](https://github.com/NTanTai004/BepNha) · [Mã nguồn v1.5 đã kiểm thử](https://github.com/NTanTai004/BepNha/tree/81472f986ae65a7d5faca2e0b97e7ad6d812f1f8) · [Bản cập nhật v1.10](docs/V110_ASSISTANT.md) · [Bản cập nhật v1.9](docs/V19_AI_WORKFLOW.md) · [Bản cập nhật v1.8](docs/V18_UPDATE.md) · [Bản cập nhật v1.7](docs/V17_RECIPE_WEB_PERSONALIZATION.md) · [Bản cập nhật v1.6](docs/V16_CHAT_UPDATE.md) · [GitHub Actions](https://github.com/NTanTai004/BepNha/actions)
 
 ## 1. Chức năng chính
 
@@ -14,10 +14,10 @@ Bếp Nhà là đồ án phát triển ứng dụng cho cá nhân và hộ gia �
 |---|---|
 | Tài khoản và không gian | Đăng ký, đăng nhập, xác minh/khôi phục mật khẩu bằng Supabase Auth. Sở hữu tối đa một không gian đang hoạt động, có thể tham gia các kho khác theo mã mời. Chuyển kho cá nhân thành kho gia đình mà giữ nguyên dữ liệu. |
 | Quản lý kho | Nhập nhanh nhiều thực phẩm, tạo tên/ảnh minh họa riêng, ghi lượng chính xác hoặc ước tính, vị trí bảo quản, hạn trên nhãn hoặc mốc tham khảo. Nháp phải được xác nhận mới tăng tồn kho. Sửa số lượng còn lại về 0; khi hết hạn trên nhãn, có cảnh báo và xác nhận loại bỏ trước khi giảm tồn kho. |
-| Gợi ý món và công thức | Xếp hạng công thức đã lưu theo nguyên liệu, số phần, hạn dùng, mục tiêu và khẩu vị; loại món có thành phần cần kiêng, đưa thành phần chưa rõ vào danh sách cần kiểm tra. Tạo/sửa thủ công hoặc nhập nháp qua URL HTTPS có Recipe JSON-LD công khai. |
+| Gợi ý món và công thức | Xếp hạng công thức đã lưu theo nguyên liệu, số phần, hạn dùng, mục tiêu và điều kiện nấu hiện tại; loại món có thành phần cần kiêng, đưa thành phần chưa rõ vào danh sách cần kiểm tra. Tạo/sửa thủ công hoặc nhập nháp qua URL HTTPS có Recipe JSON-LD công khai. |
 | Thực đơn và mua sắm | Lập lịch theo tối nay, ngày mai, ngày/bữa cụ thể, cả tuần hoặc 1–7 ngày tùy chọn. Xem dự kiến đủ/thiếu nguyên liệu, sửa và lưu nháp, kích hoạt thực đơn, chuyển phần thiếu thành checklist mua sắm. |
 | Xác nhận nấu | Điều chỉnh lượng thực tế trước khi xác nhận. Trừ kho theo FEFO (ưu tiên lô hết hạn sớm nhất đủ điều kiện); lưu lịch sử nhập/xuất và chống ghi trùng. |
-| Trợ lý Bếp Nhà | Ollama chạy tại chỗ trả lời câu hỏi thông thường đa chủ đề và nấu ăn, không chuyển sang kho nếu không liên quan; tạo tối đa 3 bản nháp công thức độc lập mỗi lượt, có thể tạo bản nháp công thức theo yêu cầu rõ ràng. Tìm công thức Internet qua API TheMealDB kèm nguồn (ngay khi kho trống); phân biệt câu hỏi nhiều ý tưởng với một bản nháp; lọc món chay theo lượt, trả lời kiến thức nấu ăn không nhất thiết dựa vào kho và tra cứu theo tên/phương pháp chế biến. Có thể chọn từng món từ nguồn đã tìm để soạn nháp đúng món; phần kiểm tra khẩu vị/kho được thu gọn. Chủ hội thoại có thể xác nhận xóa khỏi lịch sử riêng; kiểm tra, sửa và xác nhận lưu trước khi công thức được sử dụng trong gợi ý. |
+| Trợ lý Bếp Nhà | Ollama chạy tại chỗ trả lời câu hỏi thông thường đa chủ đề và nấu ăn, không chuyển sang kho nếu không liên quan; tạo tối đa 3 bản nháp công thức độc lập mỗi lượt, có thể tạo bản nháp công thức theo yêu cầu rõ ràng. Tìm công thức Internet qua API TheMealDB kèm nguồn (ngay khi kho trống); phân biệt câu hỏi nhiều ý tưởng với một bản nháp; lọc món chay theo lượt, trả lời kiến thức nấu ăn không nhất thiết dựa vào kho và tra cứu theo tên/phương pháp chế biến. Có thể chọn từng món từ nguồn đã tìm để soạn nháp đúng món; phần kiểm tra điều kiện nấu/kho được thu gọn. Chủ hội thoại có thể xác nhận xóa khỏi lịch sử riêng; kiểm tra, sửa và xác nhận lưu trước khi công thức được sử dụng trong gợi ý. |
 | Gia đình và cá nhân hóa | Nhắn tin qua Socket.IO, tin nhắn chỉ hiển thị từ đợt tham gia hiện tại; người gửi có thể xác nhận thu hồi tin của chính họ (không thu hồi tin của người khác). Dashboard tùy biến widget, thống kê tồn kho và thực phẩm đã loại bỏ (lý do, lượng, ngày giờ, chi phí nếu biết), cảnh báo và thiết lập cá nhân. |
 | Trải nghiệm đa thiết bị | Một giao diện responsive cho desktop, điện thoại và tablet; PWA cache tài nguyên tĩnh, không cache dữ liệu riêng/tokens. |
 
@@ -80,7 +80,7 @@ npm.cmd ci
 npm.cmd run build
 ```
 
-Hai lệnh Test-Path phải trả `True` và phiên bản báo `1.9.0`. Lần sau không cần cài/build lại nếu mã nguồn và dependencies không đổi. Trên Linux/macOS dùng `npm` thay cho `npm.cmd`.
+Hai lệnh Test-Path phải trả `True` và phiên bản báo `1.10.0`. Lần sau không cần cài/build lại nếu mã nguồn và dependencies không đổi. Trên Linux/macOS dùng `npm` thay cho `npm.cmd`.
 
 ## 4. Cách 1 — Chạy demo độc lập (khuyến nghị giảng viên)
 
@@ -248,9 +248,11 @@ Khi muốn tạo công thức mới, hãy yêu cầu rõ ràng; ví dụ "Tạo 
 
 **Tắt/mở lại:** Ctrl+C trong terminal Node, sau đó Ctrl+C trong terminal Ollama. Lần sau chỉ khởi động lại Ollama cloud-off và `npm.cmd start` từ đúng thư mục; không cần tải lại model hay build lại nếu source không đổi. Tắt AI nhưng giữ app: dùng nút Tắt AI hoặc đặt `OLLAMA_ENABLED=0` rồi khởi động lại app.
 
-### 6.1. Tra cứu công thức Internet và khẩu vị riêng
-Trong trợ lý Bếp Nhà, chọn Nguồn: Internet hoặc để Tự động và hỏi rõ công thức ngoài kho/trên Internet. Ví dụ: “Tìm phở bò trên Internet”, “Gợi ý món chay ngoài kho”. Backend dùng [API TheMealDB](https://www.themealdb.com/api.php) với key thử nghiệm miễn phí dành cho đồ án/chạy học tập cục bộ, không phải Google Search toàn Web. Không gửi lời trò chuyện thô, thông tin tài khoản hay dữ liệu kho lên API; chỉ gửi từ khóa món/nhóm ẩm thực trong danh sách công khai. Dữ liệu khẩu vị được đối chiếu tại máy chủ riêng. Chỉ hiển thị liên kết nguồn được truy xuất thật, không tạo URL từ văn bản AI. Với tên món ngoài danh sách hoặc không có dữ liệu nguồn phù hợp, báo rõ chưa tìm thấy. API tiếng Anh có thể được Ollama diễn giải tiếng Việt; kiểm tra nguyên văn trước khi nấu. Không tự lưu công thức, lên thực đơn, tạo danh sách mua hay trừ kho; không coi kết quả là đã kiểm tra tồn kho. Không áp dụng key học tập cho sản phẩm thương mại/phát hành app store; xem điều khoản nhà cung cấp. Để tắt tra cứu Internet đặt RECIPE_WEB_ENABLED=0. Không cần thêm key hoặc nâng cấp cho bản demo localhost. Kiểm thử kết nối nguồn bằng npm.cmd run test:recipe-web:live (dữ liệu công khai, không dùng CSDL).
+### 6.1. Tra cứu công thức Internet và hội thoại tự do
+Trong trợ lý Bếp Nhà, chọn Nguồn: Internet hoặc để Tự động và hỏi rõ công thức ngoài kho/trên Internet. Ví dụ: “Tìm phở bò trên Internet”, “Gợi ý món chay ngoài kho”. Backend dùng [API TheMealDB](https://www.themealdb.com/api.php) với key thử nghiệm miễn phí dành cho đồ án/chạy học tập cục bộ, không phải Google Search toàn Web. Không gửi lời trò chuyện thô, thông tin tài khoản hay dữ liệu kho lên API; chỉ gửi từ khóa món/nhóm ẩm thực trong danh sách công khai. Từ v1.10, không đọc hoặc áp dụng hồ sơ khẩu vị riêng của tài khoản. Chỉ áp dụng điều kiện trong lượt hỏi hiện tại. Chỉ hiển thị liên kết nguồn được truy xuất thật, không tạo URL từ văn bản AI. Với yêu cầu tìm công thức mà nguồn thiếu kết quả, trợ lý cố gắng soạn bản nháp đúng món bằng AI cục bộ hoặc mẫu tham khảo được ghi nhãn rõ; không bịa nguồn. Nếu không thể làm được, thông báo giới hạn cụ thể. Tên và nguyên liệu nguồn được giữ nguyên văn. Không tự lưu công thức, lên thực đơn, tạo danh sách mua hay trừ kho; không coi kết quả là đã kiểm tra tồn kho. Không áp dụng key học tập cho sản phẩm thương mại/phát hành app store; xem điều khoản nhà cung cấp. Để tắt tra cứu Internet đặt RECIPE_WEB_ENABLED=0. Không cần thêm key hoặc nâng cấp cho bản demo localhost. Kiểm thử kết nối nguồn bằng npm.cmd run test:recipe-web:live (dữ liệu công khai, không dùng CSDL).
  
+**Hỏi tự nhiên:** câu hỏi thực đơn chung, cách nấu và kiến thức thông thường mặc định dùng kiến thức mô hình, không đọc tồn kho; chỉ truy vấn kho khi người dùng cần dữ liệu thực tế. Không có hồ sơ khẩu vị cá nhân trong giao diện. Dữ liệu cũ được giữ nguyên nhưng không còn được ứng dụng sử dụng.
+
 ## 7. Xử lý lỗi nhanh
 
 | Lỗi / dấu hiệu | Cách xử lý |

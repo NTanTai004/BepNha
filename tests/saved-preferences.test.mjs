@@ -22,17 +22,22 @@ test("generic fish dislike uses soft broad vocabulary and never conflates carrot
  ],2),{dinerCount:2,excluded:["Sữa tươi"],disliked:["Cá"],liked:["Gạo trắng"]});
 });
 
-test("Saved Cá dislike, Sữa tươi/Chuối avoid; scoped diners + model guard + menu FEFO",async t=>{
+test("Retired personalization: legacy SQL records are inert for recommendations, plan, broad chat and web fallback",async t=>{
  const db=await localDb({authUsers:users});
- let answer="Nấu cơm gạo trắng và rau củ.",payloads=[];
- const cfg={ollamaLocalEnabled:true,ollamaNoCloud:true,ollamaModel:model,ollamaFetch:async(url,opts)=>{
-   if(String(url).endsWith("/api/tags"))return json({models:[{name:model,model,digest:"b".repeat(64),size:2500000000,details:{format:"gguf"}}]});
-   const req=JSON.parse(opts.body);payloads.push(req);
-   return json({model,done:true,message:{role:"assistant",content:JSON.stringify({answer})}});
- }};
+ let mode="normal",payloads=[],webCalls=[];
+ const cfg={ollamaLocalEnabled:true,ollamaNoCloud:true,ollamaModel:model,recipeWebEnabled:true,
+   recipeWebFetch:async(url)=>{webCalls.push(url);return json({meals:null});},
+   ollamaFetch:async(url,opts)=>{
+     if(String(url).endsWith("/api/tags"))return json({models:[{name:model,model,digest:"b".repeat(64),size:2500000000,details:{format:"gguf"}}]});
+     if(mode==="offline")throw Error("offline");
+     const req=JSON.parse(opts.body);payloads.push(req);const raw=req.messages.at(-1).content;
+     assert(!raw.includes("OLD_PRIVATE_TASTE_NOTE")&&!raw.includes("OLD_PRIVATE_TASTE_FOOD"));
+     let answer=raw.includes("sườn")?{recipes:[{name:"Sườn sốt chua ngọt",cook_minutes:35,ingredients:["400 g Sườn heo","25 g Đường","25 ml Giấm","80 ml Nước"],steps:["Chặt sườn heo, áp chảo.","Hòa đường, giấm với nước.","Om sườn trong sốt đến chín mềm."]}]}: {answer:raw.includes("thực đơn")?"Bữa sáng: bánh mì trứng. Bữa trưa: cá kho, cơm và canh rau. Bữa tối: sườn sốt chua ngọt cho 5 người.":"Mặt Trăng quay quanh Trái Đất."};
+     return json({model,done:true,message:{role:"assistant",content:JSON.stringify(answer)}});
+   }};
  const server=createServer(createApp({db,config:cfg,localUsers:users}));
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
- t.after(async()=>{await new Promise(r=>server.close(r));await db.close()});
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await db.close()});
  const api=async(path,{method="GET",body,user=0,status=200}={})=>{
   const r=await fetch("http://127.0.0.1:"+server.address().port+"/api/v1"+path,{method,headers:{Authorization:"Bearer "+users[user].token,"Content-Type":"application/json","Idempotency-Key":randomUUID()},...(body===undefined?{}:{body:JSON.stringify(body)})});
   const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d;
@@ -40,81 +45,50 @@ test("Saved Cá dislike, Sữa tươi/Chuối avoid; scoped diners + model guard
  const post=(path,body,user=0)=>api(path,{method:"POST",body,user});
  const profiles=await Promise.all(users.map((_,user)=>api("/me",{user})));
  const space=(await api("/spaces"))[0].id,p="/spaces/"+space;
- const outsiderSpace=(await api("/spaces",{user:2}))[0].id;
  await post("/spaces",{kind:"household",name:"Fixture family",convert_space_id:space,confirm_share:true});
  const invite=await post(p+"/invitations",{email:users[1].email,role:"member"});
  await post("/invitations/accept",{token:invite.token},1);
- const cat=await api(p+"/catalog");
- const foods=Object.fromEntries(cat.foods.map(f=>[f.name,f]));
- const fish=foods["Cá"],milk=foods["Sữa tươi"],banana=foods["Chuối"],rice=foods["Gạo trắng"],carrot=foods["Cà rốt"];
- const pref=(food,preference,user=0,path=p)=>api(path+"/preferences/foods",{method:"PUT",user,body:{food_id:food.id,preference,note:"PRIVATE NOTE "+user}});
- await pref(fish,"dislike");await pref(milk,"avoid");await pref(banana,"avoid");
- await pref(fish,"like",1);await pref(carrot,"allergy",1);await pref(rice,"like",1);
- await pref(rice,"avoid",2,"/spaces/"+outsiderSpace);
- const today=(await api(p+"/meal-plans")).today;
- const rIds={};
- for(const [name,food,qty,stock] of [["Cá hấp QA",fish,50,200],["Sữa QA",milk,50,200],["Chuối QA",banana,1,2],["Cơm QA",rice,50,50],["Canh cà rốt QA",carrot,50,50]]){
-   rIds[name]=(await post(p+"/recipes",{name,base_servings:1,cook_minutes:1,visibility:"space",ingredients:[{food_id:food.id,quantity_base:qty}],steps:["Chuẩn bị rồi chế biến."]})).id;
-   const draft=await post(p+"/intake-batches",{method:"manual",lines:[{food_id:food.id,quantity_input:stock,input_unit_id:food.base_unit_id,location_id:cat.locations[0].id,acquired_on:today}]});
-   await post(p+"/intake-batches/"+draft.id+"/confirm",{revision:draft.revision});
+ const cat=await api(p+"/catalog"),fish=cat.foods.find(f=>f.name==="Cá");
+ const legacy=(await post(p+"/foods",{name:"OLD_PRIVATE_TASTE_FOOD",category_id:cat.categories[0].id,base_unit_id:fish.base_unit_id})).id;
+ // Simulate a user upgrading from v1.9; no live DB used or modified.
+ await db.tx(async c=>{
+   for(const profile of profiles.slice(0,2)){
+    await c.query("INSERT INTO user_food_preferences(user_id,food_id,preference,note) VALUES($1,$2,'avoid','OLD_PRIVATE_TASTE_NOTE'),($1,$3,'avoid','OLD_PRIVATE_TASTE_NOTE')",[profile.id,fish.id,legacy]);
+    await c.query("INSERT INTO user_preferences(user_id,dietary_groups) VALUES($1,ARRAY['fish','spicy']) ON CONFLICT(user_id) DO UPDATE SET dietary_groups=EXCLUDED.dietary_groups",[profile.id]);
+   }
+ });
+ const before=await api(p+"/inventory");
+ const recipe=(await post(p+"/recipes",{name:"Cá hấp QA",base_servings:1,cook_minutes:10,visibility:"space",ingredients:[{food_id:fish.id,quantity_base:100}],steps:["Hấp cá đến chín."]})).id;
+ const baseline=await post(p+"/recommendations",{goal:"use_soon",servings:1,memberIds:[profiles[1].id]});
+ assert(baseline.ranked.some(r=>r.id===recipe));assert.deepEqual(baseline.dietaryGroups,[]);assert.equal(baseline.savedPreferences,undefined);
+ const restricted=await post(p+"/recommendations",{goal:"use_soon",servings:1,dietaryGroups:["fish"]});
+ assert(!restricted.ranked.some(r=>r.id===recipe));
+ await api("/me/food-preferences",{status:410});
+ await api("/me/dietary-groups",{method:"PUT",body:{groups:["fish"]},status:410});
+ await api(p+"/preferences/foods",{method:"PUT",body:{food_id:fish.id,preference:"like"},status:410});
+ assert.equal((await api("/me")).preferences.dietary_groups,undefined);
+ const conv=await post(p+"/ai-conversations",{title:"No saved tastes"});
+ const ask=(content,extra={})=>post(p+"/ai-conversations/"+conv.id+"/messages",{content,goal:"use_soon",servings:2,allow_provider:true,...extra});
+ for(const q of ["Gợi ý cho tôi thực đơn ngày mai cho 5 người","Lên thực đơn bữa tối cho 5 người","Ngày mai nên ăn gì cho 5 người?"]){
+   const r=await ask(q);
+   assert.equal(r.structured_result.provider,"ollama");assert.equal(r.structured_result.snapshot_date,null);assert.equal(r.structured_result.servings,5);
+   assert.equal(r.structured_result.saved_preferences,undefined);assert.deepEqual(r.structured_result.dietary_groups,[]);
+   assert(!JSON.stringify(payloads.at(-1)).includes('"inventory"'));assert.doesNotMatch(r.content,/Dựa trên kho|chưa đáp ứng điều kiện kiêng/);
  }
- const beforeStock=await api(p+"/inventory"),beforePlans=await api(p+"/meal-plans");
- const reqBase={goal:"no_purchase",servings:1,maxMinutes:1};
- const recommend=(extra={},user=0)=>post(p+"/recommendations",{...reqBase,...extra},user);
- let solo;
- await t.test("Self preferences applied, hard exclusions absent, soft fish choice retained last",async()=>{
-   solo=await recommend();
-   assert.deepEqual(solo.savedPreferences,{dinerCount:1,excluded:["Chuối","Sữa tươi"],disliked:["Cá"],liked:[]});
-   assert.deepEqual(new Set(solo.ranked.map(r=>r.id)),new Set([rIds["Cơm QA"],rIds["Canh cà rốt QA"],rIds["Cá hấp QA"]]));
-   assert.equal(solo.ranked.at(-1).name,"Cá hấp QA");
-   assert.deepEqual(solo.ranked.at(-1).dislikedFoodNames,["Cá"]);
- });
- const selected={memberIds:[profiles[1].id,profiles[2].id]};
- await t.test("Selected active member rules override likes; invalid outsider preference not read",async()=>{
-   const combined=await recommend(selected);
-   assert.deepEqual(combined.savedPreferences,{dinerCount:2,excluded:["Cà rốt","Chuối","Sữa tươi"],disliked:["Cá"],liked:["Gạo trắng"]});
-   assert.deepEqual(combined.ranked.map(r=>r.name),["Cơm QA","Cá hấp QA"]);
-   assert.deepEqual(combined.ranked[0].likedFoodNames,["Gạo trắng"]);
-   const member=await recommend({},1);
-   assert.deepEqual(member.savedPreferences,{dinerCount:1,excluded:["Cà rốt"],disliked:[],liked:["Cá","Gạo trắng"]});
-   assert(member.ranked.some(r=>r.id===rIds["Sữa QA"]));
- });
- const conv=await post(p+"/ai-conversations",{title:"Saved appetite fixture"});
- const ask=(question,extra={})=>post(p+"/ai-conversations/"+conv.id+"/messages",{...reqBase,...selected,content:question,allow_provider:true,...extra});
- const cards=r=>r.structured_result.ranked.map(x=>x.name);
- await t.test("AI uses same aggregated snapshot and only preferred recipe cards; no personal note/ID leaks",async()=>{
-   const r=await ask("Gợi ý món ăn theo khẩu vị của chúng tôi");
-   assert.equal(r.structured_result.provider,"ollama");assert.deepEqual(cards(r),["Cơm QA"]);
-   assert.equal(r.structured_result.saved_preferences.dinerCount,2);
-   const raw=JSON.stringify(payloads.at(-1));
-   for(const name of ["Cá","Sữa tươi","Chuối","Gạo trắng","Cà rốt"])assert.ok(raw.includes(name));
-   for(const secret of [...profiles.map(p=>p.id),...users.flatMap(u=>[u.id,u.email,u.token,u.user_metadata.display_name]),"PRIVATE NOTE"])assert.ok(!raw.includes(secret),secret);
-   assert.ok(raw.includes("preferable_recipes_available"));assert.ok(!raw.includes("Cá hấp QA"));
- });
- await t.test("Model ignoring dislike or hard alias is guarded with truly personalized fallback",async()=>{
-   answer="Nấu cá hấp.";
-   const dislike=await ask("Hôm nay ăn món nào?");
-   assert.equal(dislike.structured_result.provider_status,"preference_guard");assert.deepEqual(cards(dislike),["Cơm QA"]);
-   assert.doesNotMatch(dislike.content,/cá hấp/i);
-   answer="Làm sữa nóng.";
-   const allergy=await ask("Gợi ý món sáng");
-   assert.equal(allergy.structured_result.provider_status,"dietary_guard");assert.deepEqual(cards(allergy),["Cơm QA"]);
-   assert.doesNotMatch(allergy.content,/sữa nóng/i);
- });
- await t.test("Menu keeps FEFO availability first; soft dislike only fallback, hard never used",async()=>{
-   const plan=await post(p+"/meal-plan-suggestions",{...reqBase,memberIds:[profiles[1].id],start_on:today,days:1,slots:["breakfast","lunch","dinner"]});
-   assert.deepEqual(plan.entries.map(r=>r.name),["Cơm QA","Cá hấp QA","Cá hấp QA"]);
-   assert.deepEqual(plan.entries[0].dislikedFoodNames,[]);
-   assert.deepEqual(plan.entries.slice(1).map(r=>r.dislikedFoodNames),[["Cá"],["Cá"]]);
-   assert.equal(plan.savedPreferences.dinerCount,2);
-   assert.deepEqual(await api(p+"/inventory"),beforeStock);assert.deepEqual(await api(p+"/meal-plans"),beforePlans);
- });
- await t.test("Every new request reads updated saved preference; old answer snapshot is not overwritten",async()=>{
-   await pref(fish,"none");
-   const current=await recommend({memberIds:[profiles[1].id]});
-   assert.deepEqual(current.savedPreferences.disliked,[]);assert.ok(current.savedPreferences.liked.includes("Cá"));
-   const r=await ask("Gợi ý món tối nay",{allow_provider:false});
-   assert.deepEqual(r.structured_result.saved_preferences.disliked,[]);
-   assert.deepEqual(await api(p+"/inventory"),beforeStock);
- });
+ const known=await ask("Mặt Trăng chuyển động như thế nào?",{recipe_source:"web"});assert.equal(known.structured_result.provider,"ollama");assert.match(known.content,/Mặt Trăng/);
+ // Use a second actor to isolate four/minute quota.
+ const conv2=await post(p+"/ai-conversations",{title:"Web fallback"},1);
+ const ask2=(content,extra={})=>post(p+"/ai-conversations/"+conv2.id+"/messages",{content,goal:"use_soon",servings:2,allow_provider:true,...extra},1);
+ const ribs=await ask2("Xin chào, giúp tôi tìm công thức món sườn sốt chua ngọt",{recipe_source:"web"});
+ assert.equal(ribs.structured_result.provider_status,"web_fallback_draft");
+ assert.equal(ribs.structured_result.recipe_drafts[0].name,"Sườn sốt chua ngọt");assert.deepEqual(ribs.structured_result.web_recipes,[]);
+ assert.match(ribs.content,/không phải kết quả Internet/);
+ assert.equal(ribs.structured_result.snapshot_date,null);assert.equal(webCalls.length,1);
+ const stock=await ask2("Trong kho còn gì?",{allow_provider:false});assert.notEqual(stock.structured_result.snapshot_date,null);
+ mode="offline";const unavailable=await ask2("Giải thích mây được hình thành thế nào?");
+ assert.match(unavailable.content,/Xin lỗi/);assert.doesNotMatch(unavailable.content,/Dựa trên kho/);
+ const plan=await post(p+"/meal-plan-suggestions",{goal:"use_soon",servings:1,start_on:(await api(p+"/meal-plans")).today,days:1,slots:["dinner"]});
+ assert.deepEqual(plan.dietaryGroups,[]);assert.equal(plan.savedPreferences,undefined);
+ assert.deepEqual(await api(p+"/inventory"),before);
+ assert.equal((await db.tx(c=>c.query("SELECT count(*)::int AS n FROM user_food_preferences"))).rows[0].n,4);
 });

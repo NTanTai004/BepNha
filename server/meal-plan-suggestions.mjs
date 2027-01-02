@@ -108,7 +108,6 @@ export async function suggestMealPlan(c,space,actor,request){
     goal,servings,requested_slots:days*selected.size,entries,unfilled,
     recipe_options:[...options.values()].sort((a,b)=>a.name.localeCompare(b.name,"vi")),
     dietaryGroups:dietResult?.dietaryGroups??data.groups,
-    savedPreferences:dietResult?.savedPreferences,
     excludedCount:dietResult?.excludedCount??0,needsReview:dietResult?.needsReview??[],
     temporaryFoodNames:dietResult?.temporaryFoodNames??[],
     dinerIds:data.activeUsers.filter(id=>id!==actor),

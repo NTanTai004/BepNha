@@ -1,4 +1,4 @@
-import {DietaryPicker,DietaryResult,PreferenceFit,type DietaryGroup} from "./dietary";
+import {DietaryPicker,DietaryResult,type DietaryGroup} from "./dietary";
 import {parseDietaryRestrictions,parseExactFoodRestrictions} from "../shared/dietary.mjs";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
@@ -872,12 +872,11 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
   const convs = useResource<Row[]>(() => api(path + "/ai-conversations"),[path]);
   const [conv, setConv] = useState(""),
     [text, setText] = useState(""),
-    [goal, setGoal] = useState(me.preferences?.goal ?? "use_soon"),
+    [goal, setGoal] = useState("use_soon"),
     [servings, setServings] = useState(2),
     [turnGroups,setTurnGroups]=useState<DietaryGroup[]>([]),
     [turnFoods,setTurnFoods]=useState<string[]>([]),
-    [memberIds,setMemberIds]=useState<string[]>([]),
-    [maxMinutes, setMaxMinutes] = useState(String(me.preferences?.max_cook_minutes ?? "")),
+    [maxMinutes, setMaxMinutes] = useState(""),
     [schedule, setSchedule] = useState<Row | null>(null),
     [reviewRecipe,setReviewRecipe]=useState<{messageId:string;draft:Row;dinerIds?:string[]}|null>(null),
     [savedDrafts,setSavedDrafts]=useState<Record<string,Row>>({}),
@@ -889,7 +888,6 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
     [deletedConversations,setDeletedConversations]=useState<string[]>([]);
   const initialized=useRef(false);
   const dietCatalog=useResource<Row>(()=>api(path+"/catalog"),[path]);
-  const diners=useResource<Row[]>(()=>api(path+"/members"),[path]);
   const a = useAction();
   const key = useRef(crypto.randomUUID());
   const sentSignature = useRef("");
@@ -968,7 +966,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
       const body={
         content:question,goal,servings,maxMinutes:maxMinutes?Number(maxMinutes):undefined,recipe_source:recipeSource,
         ...(referenceRecipeId?{reference_recipe_id:referenceRecipeId}:{}),
-        allow_provider:auto,synthetic_data:auto&&provider==="gemini",dietaryGroups:turnGroups,memberIds,
+        allow_provider:auto,synthetic_data:auto&&provider==="gemini",dietaryGroups:turnGroups,
         ...(dietCatalog.value?{temporaryFoodIds:turnFoods}:{}),
       };
       const signature=JSON.stringify([cid,body]);
@@ -1056,7 +1054,7 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
           <>{[...visible].reverse().map(m=>{
             const own=m.role==="user", gemini=m.structured_result?.provider==="gemini", local=m.structured_result?.provider==="ollama", guide=m.structured_result?.provider==="guide", web=m.structured_result?.provider==="web"||m.structured_result?.provider==="reference",
               general=m.structured_result?.intent==="general_cooking",recipeWorkflow=m.structured_result?.intent==="recipe_workflow",reference=m.structured_result?.provider==="reference",
-              dietary=m.structured_result?.saved_preferences,hasDietary=Boolean(dietary?.excluded?.length||dietary?.liked?.length||dietary?.disliked?.length||m.structured_result?.dietary_groups?.length||m.structured_result?.temporary_food_names?.length||m.structured_result?.dietary_excluded_count||m.structured_result?.dietary_review?.length);
+              hasDietary=Boolean(m.structured_result?.turn_dietary_groups?.length||m.structured_result?.temporary_food_names?.length||(m.structured_result?.provider_context_version===2&&(m.structured_result?.dietary_excluded_count||m.structured_result?.dietary_review?.length)));
             return <div className={"message-row assistant-message "+(own?"own":"")} key={m.id}>
               {!own&&<div className="assistant-avatar"><Sparkles size={17}/></div>}
               <div className="message-wrap">
@@ -1067,7 +1065,6 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                   {!own&&web&&Array.isArray(m.structured_result?.web_recipes)&&m.structured_result.web_recipes.length>0&&<div className="assistant-web-recipes stack" aria-label="Công thức Internet">
                     {m.structured_result.web_recipes.filter((r:Row)=>/^https:\/\/www\.themealdb\.com\/meal\/\d{4,10}$/.test(String(r.source_url))).map((r:Row)=><section className="line-editor stack" key={r.id}>
                       <b>{r.title}</b>
-                      <PreferenceFit data={r}/>
                       <small>{[r.area,r.category].filter(Boolean).join(" · ")}</small>
                       <details><summary>Xem nguyên liệu theo nguồn</summary><ul>{(r.ingredients??[]).map((i:Row,index:number)=><li key={index}>{i.name}{i.measure?" — "+i.measure:""}</li>)}</ul></details>
                       {r.instructions&&<details><summary>Cách nấu (nguyên văn)</summary><p style={{whiteSpace:"pre-wrap"}}>{r.instructions}</p></details>}
@@ -1089,8 +1086,8 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
                       :<button className="btn primary" disabled={a.busy} onClick={()=>setReviewRecipe({messageId:draftKey,draft,dinerIds:m.structured_result.diner_ids})}>Kiểm tra và lưu công thức</button>)}
                   </section>})}
                   {!own&&(hasDietary||m.structured_result?.snapshot_date)&&<details className="assistant-check-details" open={m.structured_result?.expiry_focus?true:undefined}>
-                    <summary>Chi tiết kiểm tra{hasDietary?" · khẩu vị":""}{m.structured_result?.snapshot_date?" · kho":""}</summary>
-                    {hasDietary&&<DietaryResult data={m.structured_result}/>}
+                    <summary>Chi tiết kiểm tra{hasDietary?" · điều kiện lượt hỏi":""}{m.structured_result?.snapshot_date?" · kho":""}</summary>
+                    {hasDietary&&<DietaryResult data={{...m.structured_result,dietary_groups:m.structured_result?.turn_dietary_groups??[]}}/>}
                     {m.structured_result?.snapshot_date&&<AssistantStockFacts data={m.structured_result}/>}
                   </details>}
                   {!own&&space.role!=="viewer"&&m.structured_result?.ranked?.length>0&&<div className="assistant-recipes">
@@ -1119,7 +1116,6 @@ export function AIChat(p: PageProps & { onClose: () => void }) {
             <Field label="Số phần"><input min="1" max="100" type="number" value={servings} onChange={e=>{const n=Number(e.target.value);if(n>0&&n<=100)setServings(n);}}/></Field>
             <Field label="Thời gian tối đa (phút)"><input type="number" min="1" max="1200" placeholder="Không giới hạn" value={maxMinutes} onChange={e=>setMaxMinutes(e.target.value)}/></Field>
           </div>
-          {space.kind==="household"&&diners.value&&<details><summary>Người cùng ăn (khẩu vị đã lưu)</summary>{diners.value.filter(m=>m.user_id!==me.id).map(m=><label className="check-label" key={m.user_id}><input type="checkbox" checked={memberIds.includes(m.user_id)} onChange={e=>setMemberIds(v=>e.target.checked?[...v,m.user_id]:v.filter(id=>id!==m.user_id))}/>{m.display_name}</label>)}</details>}
           <DietaryPicker value={turnGroups} onChange={setTurnGroups} title="Điều kiện kiêng của lượt hỏi này" hint="Điều kiện nhận diện từ câu hỏi; kiểm tra hoặc sửa trước khi gửi. Không lưu vào hồ sơ."/>
           {turnFoods.length>0&&<div className="pills">{turnFoods.map(id=><button type="button" className="chip on" key={id} onClick={()=>setTurnFoods(v=>v.filter(x=>x!==id))}>Tránh {dietCatalog.value?.foods?.find((f:Row)=>f.id===id)?.name??"nguyên liệu"} ×</button>)}</div>}
         </div>}

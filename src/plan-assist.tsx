@@ -27,7 +27,7 @@ export function PlanAssist(p: PageProps & {
     [start,setStart]=useState(calendarDate),
     [dayCount,setDayCount]=useState(p.week?"7":"1"),
     [selectedSlots,setSelectedSlots]=useState<string[]>([...slots]),
-    [goal,setGoal]=useState(p.me.preferences?.goal??"use_soon"),
+    [goal,setGoal]=useState((p.me.preferences?.goal==="taste"?"use_soon":p.me.preferences?.goal??"use_soon")),
     [servings,setServings]=useState("2"),
     [dietGroups,setDietGroups]=useState<DietaryGroup[]>([]),
     [memberIds,setMemberIds]=useState<string[]>([]),
@@ -125,7 +125,7 @@ export function PlanAssist(p: PageProps & {
         </label>)}
       </fieldset>}
       <fieldset disabled={a.busy} style={{border:0,padding:0,minWidth:0,margin:0}}>
-        <DietaryPicker value={dietGroups} onChange={g=>{setDietGroups(g);reset();}} title="Kiêng thêm cho kế hoạch"/>
+        <DietaryPicker value={dietGroups} onChange={g=>{setDietGroups(g);reset();}} title="Điều kiện kiêng cho kế hoạch này"/>
       </fieldset>
       <button className="btn secondary" disabled={a.busy||!validRange||!selectedSlots.length||!validServings} onClick={generate}><Sparkles size={18}/> Tạo gợi ý</button>
       {result&&<>

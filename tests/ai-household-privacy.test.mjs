@@ -12,8 +12,8 @@ const users = ['owner', 'member', 'outsider'].map(name => ({
   id: uuid(), email: name + '@example.test', token: 'household-ai-' + name + '-' + uuid(),
   email_confirmed_at: new Date().toISOString(), user_metadata: { display_name: 'QA-' + name },
 }));
-const privateA = 'OA-HISTORY-CINNAMON-ALFA';
-const privateB = 'MB-HISTORY-PUMPKIN-BETA';
+const privateA = 'OA-HISTORY-CINNAMON-ALFA trong kho';
+const privateB = 'MB-HISTORY-PUMPKIN-BETA trong kho';
 const secretGroup = 'GROUP-CHAT-JULIETT';
 const providerReply = 'Dùng một công thức phù hợp với kho và kiểm tra nguyên liệu trước khi nấu.';
 
@@ -121,23 +121,16 @@ await test('Same-household AI privacy (HTTP + SQL + mock provider)', async t => 
     await t.test('2. Same-household user profile and food preferences are private by account', async () => {
       await api('/me/preferences', { method:'PUT', body:{ goal:'quick', max_cook_minutes:15, timezone:'Asia/Ho_Chi_Minh' } });
       await api('/me/preferences', { user:'member', method:'PUT', body:{ goal:'taste', max_cook_minutes:45, timezone:'Asia/Ho_Chi_Minh' } });
-      await api('/me/dietary-groups', { method:'PUT', body:{ groups:['fish'] } });
-      await api('/me/dietary-groups', { user:'member', method:'PUT', body:{ groups:['spicy'] } });
-      await api(path('/preferences/foods'), { method:'PUT', body:{ food_id: rice.id, preference:'like', note:'OWNER-PRIVATE-NOTE' } });
-      await api(path('/preferences/foods'), { user:'member', method:'PUT', body:{ food_id: carrots.id, preference:'like', note:'MEMBER-PRIVATE-NOTE' } });
-      prefsA = await api('/me'); prefsB = await api('/me', { user:'member' });
-      assert.deepEqual(prefsA.preferences.dietary_groups, ['fish']);
-      assert.deepEqual(prefsB.preferences.dietary_groups, ['spicy']);
+      await api('/me/dietary-groups', {method:'PUT',body:{groups:['fish']},status:[410]});
+      await api('/me/food-preferences',{status:[410]});
+      await api(path('/preferences/foods'),{method:'PUT',body:{food_id:rice.id,preference:'like'},status:[410]});
+      prefsA=await api('/me');prefsB=await api('/me',{user:'member'});
+      assert.equal(prefsA.preferences.dietary_groups,undefined);
+      assert.equal(prefsB.preferences.dietary_groups,undefined);
       assert.equal(prefsA.preferences.goal,'quick');
-      assert.equal(prefsB.preferences.goal,'taste');
+      assert.equal(prefsB.preferences.goal,'use_soon');
       assert.equal(prefsA.preferences.max_cook_minutes,15);
       assert.equal(prefsB.preferences.max_cook_minutes,45);
-      const foodA = await api('/me/food-preferences');
-      const foodB = await api('/me/food-preferences', { user:'member' });
-      assert.ok(foodA.some(x=>x.food_id===rice.id && x.note==='OWNER-PRIVATE-NOTE'));
-      assert.ok(foodB.some(x=>x.food_id===carrots.id && x.note==='MEMBER-PRIVATE-NOTE'));
-      assert.ok(!JSON.stringify(foodA).includes('MEMBER-PRIVATE-NOTE'));
-      assert.ok(!JSON.stringify(foodB).includes('OWNER-PRIVATE-NOTE'));
     });
 
     let ownerChat, memberChat;
@@ -154,7 +147,7 @@ await test('Same-household AI privacy (HTTP + SQL + mock provider)', async t => 
       await api(path('/ai-conversations'), { user:'outsider', status:[403,404] });
     });
 
-    await t.test('4. The real AI endpoint uses same shared stock but different private preferences; no group chat or notes', async () => {
+    await t.test('4. The real AI endpoint uses same shared stock but no personal taste; no group chat or notes', async () => {
       await api(path('/chat/messages'), { method:'POST', body:{ body:secretGroup } });
       assert.ok((await api(path('/chat/messages'), { user:'member' })).messages.some(x=>x.body===secretGroup));
       const rA = await send('owner', ownerChat.id, privateA);
@@ -167,10 +160,10 @@ await test('Same-household AI privacy (HTTP + SQL + mock provider)', async t => 
       const pB = lastPayload();
       assert.deepEqual(pA.context.inventory, pB.context.inventory);
       assert.ok(pA.context.inventory.some(l=>l.food_name===rice.name && Number(l.quantity)===430));
-      assert.deepEqual(pA.context.dietary_group_rules,['fish']);
-      assert.deepEqual(pB.context.dietary_group_rules,['spicy']);
-      assert.deepEqual(pA.context.food_preference_rules,[{name:rice.name,rule:'like'}]);
-      assert.deepEqual(pB.context.food_preference_rules,[{name:carrots.name,rule:'like'}]);
+      assert.deepEqual(pA.context.dietary_group_rules,[]);
+      assert.deepEqual(pB.context.dietary_group_rules,[]);
+      assert.deepEqual(pA.context.food_preference_rules,[]);
+      assert.deepEqual(pB.context.food_preference_rules,[]);
       assert.deepEqual(pA.history,[]);
       assert.deepEqual(pB.history,[]);
       assert.ok(pA.raw.includes(privateA) && !pA.raw.includes(privateB));
@@ -186,10 +179,10 @@ await test('Same-household AI privacy (HTTP + SQL + mock provider)', async t => 
     await t.test('5. AI follow-up history includes only successful messages from that user and that conversation', async () => {
       // A failed/non-opted-in message is never included retroactively.
       await send('owner',ownerChat.id,privateA+'-LOCAL-ONLY',{allow_provider:false,synthetic_data:false});
-      const rA = await send('owner',ownerChat.id,'OA-FOLLOWUP-CHARLIE');
+      const rA = await send('owner',ownerChat.id,'OA-FOLLOWUP-CHARLIE trong kho');
       assert.equal(rA.structured_result.provider,'gemini');
       const pA = lastPayload();
-      const rB = await send('member',memberChat.id,'MB-FOLLOWUP-DELTA');
+      const rB = await send('member',memberChat.id,'MB-FOLLOWUP-DELTA trong kho');
       assert.equal(rB.structured_result.provider,'gemini');
       const pB = lastPayload();
       assert.equal(pA.history.length,2);
@@ -206,16 +199,15 @@ await test('Same-household AI privacy (HTTP + SQL + mock provider)', async t => 
       assert.ok(!lastPayload().raw.includes(privateA) && !lastPayload().raw.includes(privateB));
     });
 
-    await t.test('6. Selecting another diner combines only their relevant food rules, never the other AI history or notes', async () => {
-      const r = await send('member',memberChat.id,'MB-COOK-FOR-TWO',{memberIds:[a.id]});
+    await t.test('6. Selecting another diner does not load stored food rules, never the other AI history or notes', async () => {
+      const r = await send('member',memberChat.id,'MB-COOK-FOR-TWO trong kho',{memberIds:[a.id]});
       assert.equal(r.structured_result.provider,'gemini');
       const p = lastPayload();
-      assert.deepEqual(new Set(p.context.dietary_group_rules),new Set(['fish','spicy']));
-      assert.ok(p.context.food_preference_rules.some(x=>x.name===rice.name && x.rule==='like'));
-      assert.ok(p.context.food_preference_rules.some(x=>x.name===carrots.name && x.rule==='like'));
+      assert.deepEqual(p.context.dietary_group_rules,[]);
+      assert.deepEqual(p.context.food_preference_rules,[]);
       assert.ok(!p.raw.includes(privateA) && !p.raw.includes('OWNER-PRIVATE-NOTE') && !p.raw.includes(a.id));
-      assert.deepEqual((await api('/me', { user:'member' })).preferences.dietary_groups,['spicy']);
-      assert.deepEqual((await api('/me')).preferences.dietary_groups,['fish']);
+      assert.deepEqual((await api('/me', { user:'member' })).preferences.dietary_groups,undefined);
+      assert.deepEqual((await api('/me')).preferences.dietary_groups,undefined);
     });
 
     await t.test('7. Guessed conversation ID cannot read or post as member, owner, or outsider; no writes or provider call', async () => {

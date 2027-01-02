@@ -51,57 +51,53 @@ try{
  await req(p+'/intake-batches/'+batch.id+'/confirm','POST',{revision:batch.revision,acknowledge_duplicate_source:false});
  const inventory=()=>req(p+'/inventory');
  const before=await inventory();
- const preference=(ids,preference,user='owner')=>req(p+'/preferences/foods','PUT',{food_ids:ids,preference},user);
- const recommend=(goal='taste',servings=1,extra={})=>req(p+'/recommendations','POST',{goal,servings,...extra});
+ const selected=new Set();
+ const preference=async(ids,preference)=>{for(const id of ids){if(preference==='none')selected.delete(id);else selected.add(id);}}; // test-only request inputs, never persisted
+ const recommend=(goal='taste',servings=1,extra={})=>req(p+'/recommendations','POST',{goal,servings,temporaryFoodIds:[...selected],...extra});
  const names=x=>[...x.ranked,...x.nearMatches].map(x=>x.name);
  const has=(a,name)=>a.includes(name);
  const evidence=(r)=>({ranked:r.ranked.map(x=>x.name),nearMatches:r.nearMatches.map(x=>x.name)});
  await check('DIET-01','Baseline with enough stock',async()=>{const r=await recommend();assert.ok(entries.every(e=>has(names(r),e[0])));return evidence(r)});
  await check('DIET-02','Avoid exact fish ID',async()=>{await preference([fish],'avoid');const r=await recommend();assert.ok(!has(names(r),'Cá hấp')&&!has(names(r),'Cá kho ớt')&&has(names(r),'Gà hấp rau củ'));return evidence(r)});
  await check('DIET-03','Avoid exact chili ID including optional ingredient',async()=>{await preference([fish],'none');await preference([chili],'avoid');const r=await recommend();assert.ok(!['Gà xào ớt','Cá kho ớt','Cơm có ớt tùy chọn'].some(n=>has(names(r),n)));return evidence(r)});
- await check('DIET-04','Avoid fish and chili together across all 5 goals',async()=>{await preference([fish,chili],'avoid');const out={};for(const goal of ['use_soon','no_purchase','quick','budget','taste']){const r=await recommend(goal);const a=names(r);assert.ok(!['Cá hấp','Cá kho ớt','Gà xào ớt','Cơm có ớt tùy chọn'].some(n=>has(a,n))&&has(a,'Gà hấp rau củ'));out[goal]=a;}return out});
+ await check('DIET-04','Avoid fish and chili together across all goals (legacy taste alias included)',async()=>{await preference([fish,chili],'avoid');const out={};for(const goal of ['use_soon','no_purchase','quick','budget','taste']){const r=await recommend(goal);const a=names(r);assert.ok(!['Cá hấp','Cá kho ớt','Gà xào ớt','Cơm có ớt tùy chọn'].some(n=>has(a,n))&&has(a,'Gà hấp rau củ'));out[goal]=a;}return out});
  await check('DIET-05','Fish family including salmon and fish sauce excluded by general fish avoidance',async()=>{const a=names(await recommend());const leaks=['Cá hồi áp chảo','Rau củ nước mắm'].filter(n=>has(a,n));assert.deepEqual(leaks,[],'Still suggested: '+leaks.join(', '));});
  await check('DIET-06','No spicy food includes sauce, pepper and missing structured seasoning',async()=>{const a=names(await recommend());const leaks=['Gà sốt tương ớt','Gà tiêu','Gà ướp cay chưa khai báo gia vị'].filter(n=>has(a,n));assert.deepEqual(leaks,[],'Still suggested: '+leaks.join(', '));});
  await check('DIET-07','Explicitly avoid distinct registered IDs',async()=>{await preference([salmon,fishSauce,sauce,pepper],'avoid');const a=names(await recommend());assert.ok(!['Cá hồi áp chảo','Rau củ nước mắm','Gà sốt tương ớt','Gà tiêu'].some(n=>has(a,n)));return a});
- await check('DIET-08','Allergy overrides other member liking that ingredient',async()=>{await preference([fish,chili],'none');await preference([fish],'allergy');await req('/spaces','POST',{kind:'household',name:'QA household',convert_space_id:space,confirm_share:true});const inv=await req(p+'/invitations','POST',{email:'member@example.test',role:'member'});await req('/invitations/accept','POST',{token:inv.token},'member');await preference([fish],'like','member');await preference([chili],'avoid','member');const solo=names(await recommend());const both=names(await recommend('taste',1,{memberIds:[m.id]}));assert.ok(!solo.includes('Cá hấp')&&!both.includes('Cá hấp')&&solo.includes('Gà xào ớt')&&!both.includes('Gà xào ớt'));return {solo,both}});
- await check('DIET-09','Dislike lowers score but is not a strict exclusion',async()=>{await preference([fish],'none');const baseline=await recommend();const a=baseline.ranked.find(r=>r.name==='Cá hấp').score;await preference([fish],'dislike');const b=(await recommend()).ranked.find(r=>r.name==='Cá hấp').score;assert.ok(b<a);return {before:a,after:b}});
+ await check('DIET-08','Selecting a diner cannot activate legacy food restrictions',async()=>{selected.clear();await req('/spaces','POST',{kind:'household',name:'QA household',convert_space_id:space,confirm_share:true});const inv=await req(p+'/invitations','POST',{email:'member@example.test',role:'member'});await req('/invitations/accept','POST',{token:inv.token},'member');const solo=names(await recommend());const both=names(await recommend('use_soon',1,{memberIds:[m.id]}));assert.deepEqual(solo,both);assert.ok(both.includes('Cá hấp'));});
+ await check('DIET-09','Exact transient food exclusion does not persist into next request',async()=>{selected.clear();const a=await recommend('use_soon',1,{temporaryFoodIds:[fish]});assert.ok(!names(a).includes('Cá hấp'));assert.ok(names(await recommend()).includes('Cá hấp'));});
  await check('DIET-10','No purchase and portions: 3 servings requires 150g rice, only 100g',async()=>{const r=await recommend('no_purchase',3);assert.ok(!r.ranked.some(x=>x.name==='Cơm cà rốt'));const miss=r.nearMatches.find(x=>x.name==='Cơm cà rốt').ingredients.find(i=>i.food_id===rice);assert.equal(miss.shortage,50);return {required:miss.required,available:miss.available,shortage:miss.shortage}});
  await check('DIET-11','Time cap 15 minutes',async()=>{const r=await recommend('quick',1,{maxMinutes:15});assert.ok(r.ranked.length>0&&r.ranked.every(x=>x.cook_minutes<=15));return r.ranked.map(x=>[x.name,x.cook_minutes])});
  await check('DIET-12','Prefer soon-to-expire carrot stock on use_soon',async()=>{const r=await recommend('use_soon');const a=r.ranked.find(x=>x.name==='Gà hấp rau củ'),b=r.ranked.find(x=>x.name==='Gà ướp cay chưa khai báo gia vị');assert.ok(a.score>b.score);return {carrot:a.score,other:b.score}});
- await check('DIET-13','Chatbot local text-only prompt with no saved fish/chili exclusions',async()=>{await preference([fish,chili],'none');const convo=await req(p+'/ai-conversations','POST',{title:'QA diet'});const answer=await req(p+'/ai-conversations/'+convo.id+'/messages','POST',{content:'Tôi không ăn được cá và không ăn cay. Gợi ý món phù hợp.',goal:'taste',servings:1,allow_provider:false});assert.equal(answer.structured_result.provider,'algorithm');const leaks=answer.structured_result.ranked.map(x=>x.name).filter(x=>['Cá hấp','Gà xào ớt','Cá kho ớt','Cá hồi áp chảo'].includes(x));assert.deepEqual(leaks,[],'Still returned in recommendation payload: '+leaks.join(', '));});
+ await check('DIET-13','Chatbot local text-only prompt with no saved fish/chili exclusions',async()=>{await preference([fish,chili],'none');const convo=await req(p+'/ai-conversations','POST',{title:'QA diet'});const answer=await req(p+'/ai-conversations/'+convo.id+'/messages','POST',{content:'Tôi không ăn được cá và không ăn cay. Gợi ý món phù hợp.',goal:'use_soon',servings:1,recipe_source:'pantry',allow_provider:false});assert.equal(answer.structured_result.provider,'algorithm');const leaks=answer.structured_result.ranked.map(x=>x.name).filter(x=>['Cá hấp','Gà xào ớt','Cá kho ớt','Cá hồi áp chảo'].includes(x));assert.deepEqual(leaks,[],'Still returned in recommendation payload: '+leaks.join(', '));});
  await check('DIET-14','Recommendations do not deduct pantry quantities',async()=>{const stocks=x=>x.lots.map(l=>[l.id,l.remaining_qty]).sort();assert.deepEqual(stocks(await inventory()),stocks(before));return 'unchanged quantities'});
- await check('DIET-15','Saved group profile persists independently; no-migration legacy exact behavior remains',async()=>{
-  await preference([fish,chili,salmon,fishSauce,sauce,pepper],'none');
-  await req('/me/dietary-groups','PUT',{groups:['fish','spicy']});
-  const profile=await req('/me');assert.deepEqual(profile.preferences.dietary_groups,['fish','spicy']);
-  assert.deepEqual((await req('/me','GET',undefined,'member')).preferences.dietary_groups,[]);
-  const r=await recommend();assert.deepEqual(r.dietaryGroups,['fish','spicy']);assert.ok(names(r).includes('Gà hấp rau củ'));assert.ok(!names(r).includes('Cá hấp'));
+ await check('DIET-15','Explicit dietary groups applied only for the request',async()=>{
+  selected.clear();assert.equal((await req('/me')).preferences.dietary_groups,undefined);
+  const r=await recommend('use_soon',1,{dietaryGroups:['fish','spicy']});assert.deepEqual(r.dietaryGroups,['fish','spicy']);assert.ok(names(r).includes('Gà hấp rau củ'));assert.ok(!names(r).includes('Cá hấp'));
   assert.ok(r.needsReview.some(v=>v.name==='Gà ướp cay chưa khai báo gia vị'));return {groups:r.dietaryGroups,review:r.needsReview.map(x=>x.name)};
  });
  await check('DIET-16','Unknown sauces, plant alternatives and steps-only mentions are review, not confirmed negative; reviewed positive controls remain',async()=>{
   const unknown=await createFood('Sốt BBQ','Gia vị',ml),plant=await createFood('Nước mắm chay','Gia vị',ml),bell=await createFood('Ớt chuông','Rau củ'),ginger=await createFood('Gừng','Gia vị'),shrimp=await createFood('Tôm','Thịt và cá');
   const add=(name,foods,step='Sơ chế và nấu.')=>req(p+'/recipes','POST',{name,base_servings:1,cook_minutes:15,visibility:'space',ingredients:foods.map(food_id=>({food_id,quantity_base:10})),steps:[step]});
   await add('Gà sốt BBQ',[chicken,unknown]);await add('Rau nước mắm chay',[carrot,plant]);await add('Gà gừng ớt chuông',[chicken,ginger,bell]);await add('Tôm hấp',[shrimp]);
-  const r=await recommend();const review=r.needsReview.map(x=>x.name);
+  const r=await recommend('use_soon',1,{dietaryGroups:['fish','spicy']});const review=r.needsReview.map(x=>x.name);
   assert.ok(review.includes('Gà sốt BBQ')&&review.includes('Rau nước mắm chay')&&review.includes('Gà ướp cay chưa khai báo gia vị'));
   assert.ok(names(r).includes('Gà gừng ớt chuông'));assert.ok(names(r).includes('Tôm hấp'));
   assert.ok(!names(await recommend('taste',1,{dietaryGroups:['seafood']})).includes('Tôm hấp'));return {review,positive:'Gà gừng ớt chuông',fishOnlyAllowsShrimp:true,seafoodExcludesShrimp:true};
  });
- await check('DIET-17','Selected household member group unions; other member alone not accidentally applied',async()=>{
-  await req('/me/dietary-groups','PUT',{groups:['fish']});
-  await req('/me/dietary-groups','PUT',{groups:['spicy']},'member');
-  const solo=await recommend(),both=await recommend('taste',1,{memberIds:[m.id]});
-  assert.deepEqual(solo.dietaryGroups,['fish']);assert.deepEqual(both.dietaryGroups,['fish','spicy']);assert.ok(names(solo).includes('Gà xào ớt')&&!names(both).includes('Gà xào ớt'));
-  await req('/me/dietary-groups','PUT',{groups:[]});await req('/me/dietary-groups','PUT',{groups:[]},'member');
-  return {solo:solo.dietaryGroups,both:both.dietaryGroups};
+ await check('DIET-17','Retired saved dietary profile endpoints reject reads and edits',async()=>{
+  for(const [route,method,body] of [['/me/dietary-groups','PUT',{groups:['fish']}],['/me/food-preferences','GET',undefined],[p+'/preferences/foods','PUT',{food_id:fish,preference:'like'}]]){
+    const r=await fetch(base+route,{method,headers:{Authorization:'Bearer diet-qa-owner','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});assert.equal(r.status,410);
+  }
+  assert.equal((await req('/me')).preferences.dietary_groups,undefined);
  });
  await check('DIET-18','Chat exact natural-language restriction distinguishes cà rốt from cá; no profile changes',async()=>{
   const convo=await req(p+'/ai-conversations','POST',{title:'QA exact diet'});
-  const answer=await req(p+'/ai-conversations/'+convo.id+'/messages','POST',{content:'Tôi không ăn cà rốt. Gợi ý món phù hợp.',goal:'taste',servings:1});
+  const answer=await req(p+'/ai-conversations/'+convo.id+'/messages','POST',{content:'Tôi không ăn cà rốt. Gợi ý món phù hợp từ kho.',goal:'taste',servings:1});
   assert.deepEqual(answer.structured_result.temporary_food_names,['Cà rốt']);assert.deepEqual(answer.structured_result.dietary_groups,[]);
   assert.ok(answer.structured_result.ranked.some(x=>x.name==='Cá hấp'));assert.ok(!answer.structured_result.ranked.some(x=>x.name==='Cơm cà rốt'));
-  assert.deepEqual((await req('/me')).preferences.dietary_groups,[]);
-  assert.ok(!(await req('/me/food-preferences')).some(x=>x.food_id===carrot));
+  assert.deepEqual((await req('/me')).preferences.dietary_groups,undefined);
+
   return answer.structured_result.temporary_food_names;
  });
  await check('DIET-19','Transient group override and explicitly selected exact ID use same engine; unknown IDs rejected',async()=>{
@@ -127,7 +123,7 @@ try{
   return answer.structured_result.provider_status;
  });
  await check('DIET-22','Group and temporary restriction reads never mutate inventory or saved profile',async()=>{
-  assert.deepEqual((await req('/me')).preferences.dietary_groups,[]);
+  assert.deepEqual((await req('/me')).preferences.dietary_groups,undefined);
   assert.deepEqual((await inventory()).lots.map(l=>[l.id,l.remaining_qty]).sort(),before.lots.map(l=>[l.id,l.remaining_qty]).sort());
  });
  console.log('TOTAL',results.length,'PASS',results.filter(x=>x.result==='PASS').length,'FAIL',results.filter(x=>x.result==='FAIL').length);

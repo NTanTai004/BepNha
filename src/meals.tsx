@@ -59,7 +59,7 @@ const availability: Record<string, [string, string]> = {
 export function Recipes(p: PageProps) {
   const { api, space, me } = p;
   const path = `/spaces/${space.id}`;
-  const [goal, setGoal] = useState(me.preferences?.goal ?? "use_soon"),
+  const [goal, setGoal] = useState(me.preferences?.goal==="taste"?"use_soon":me.preferences?.goal ?? "use_soon"),
     [servings, setServings] = useState(2),
     [minutes, setMinutes] = useState(
       String(me.preferences?.max_cook_minutes ?? ""),
@@ -188,7 +188,7 @@ export function Recipes(p: PageProps) {
         </div>
         {space.kind === "household" && members.value && (
           <details>
-            <summary>Ai sẽ dùng bữa? (theo sở thích cá nhân)</summary>
+            <summary>Ai sẽ dùng bữa?</summary>
             <div className="pills">
               {members.value
                 .filter((m) => m.user_id !== me.id)
@@ -211,9 +211,9 @@ export function Recipes(p: PageProps) {
             </div>
           </details>
         )}
-        <DietaryPicker value={dietGroups} onChange={setDietGroups} title="Kiêng thêm lần này" hint="Kết hợp với khẩu vị đã lưu của bạn và người cùng ăn. Không thay đổi cài đặt cá nhân."/>
+        <DietaryPicker value={dietGroups} onChange={setDietGroups} title="Điều kiện kiêng lần này" hint="Chỉ áp dụng cho lượt gợi ý này; không lưu thành khẩu vị."/>
         <p className="muted">
-          Loại món có nguyên liệu tránh/dị ứng đã khai báo. Lượng ước tính và
+          Loại món theo điều kiện được chọn lần này. Lượng ước tính và
           mốc tham khảo không phải chứng nhận an toàn.
         </p>
       </section>
@@ -500,7 +500,7 @@ export function RecipeForm(
         </label>}
         <button type="button" className="btn secondary" disabled={proposal.busy||(draftProvider==="gemini"&&!draftConsent)||!prompt.trim()||Number(servings)<=0}
           onClick={()=>void proposal.run(async()=>{
-            const d=await p.api(path+"/recipe-draft",{method:"POST",body:{prompt,goal:p.initialGoal??p.me.preferences?.goal??"use_soon",servings:Number(servings),memberIds:p.selectedMembers??[],dietaryGroups:p.dietaryGroups,allow_provider:true,synthetic_data:draftProvider==="gemini"}});
+            const d=await p.api(path+"/recipe-draft",{method:"POST",body:{prompt,goal:p.initialGoal??(p.me.preferences?.goal==="taste"?"use_soon":p.me.preferences?.goal??"use_soon"),servings:Number(servings),memberIds:p.selectedMembers??[],dietaryGroups:p.dietaryGroups,allow_provider:true,synthetic_data:draftProvider==="gemini"}});
             applyDraft(d,false);
           },"Đã tạo bản nháp AI, chưa lưu dữ liệu.")}><Sparkles size={17}/> Tạo bản nháp AI</button>
       </section>}

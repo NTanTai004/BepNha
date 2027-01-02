@@ -29,7 +29,6 @@ try{
  const invite=await post(p+"/invitations",{email:users[1].email,role:"member"});
  await post("/invitations/accept",{token:invite.token},1);
  const cat=await api(p+"/catalog"),foods=Object.fromEntries(cat.foods.map(f=>[f.name,f]));
- for(const [name,preference,user] of [["Cá","dislike",0],["Sữa tươi","avoid",0],["Chuối","avoid",0],["Cà rốt","avoid",1],["Gạo trắng","like",1]])await api(p+"/preferences/foods",{method:"PUT",user,body:{food_id:foods[name].id,preference}});
  await api("/me/preferences",{method:"PUT",body:{goal:"no_purchase",max_cook_minutes:1,timezone:"Asia/Ho_Chi_Minh"}});
  const today=(await api(p+"/meal-plans")).today;
  for(const [name,foodName,qty] of [["Cơm QA","Gạo trắng",50],["Cá QA","Cá",50],["Sữa QA","Sữa tươi",50],["Chuối QA","Chuối",1]]){
@@ -46,42 +45,33 @@ try{
  await page.locator(".page-heading h1").waitFor();
  const btn=(name,root=page)=>root.getByRole("button",{name,exact:true});
  const geom=()=>page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2);
- await step("Saved preferences displayed in assistant after selecting a real household diner",async()=>{
+ await step("No saved appetite interface; ordinary questions do not fall back to inventory",async()=>{
    await btn("Trợ lý Bếp Nhà").tap();const dlg=page.getByRole("dialog",{name:"Trợ lý Bếp Nhà"});
-   await dlg.getByRole("textbox",{name:"Hỏi trợ lý"}).fill("Gợi ý thực đơn theo khẩu vị đã lưu");
-   await btn("Điều kiện nấu",dlg).tap();
-   await dlg.getByText("Người cùng ăn (khẩu vị đã lưu)",{exact:true}).tap();
-   await dlg.getByRole("checkbox",{name:"Thành viên thử",exact:true}).check();
+   await dlg.getByRole("textbox",{name:"Hỏi trợ lý"}).fill("Gợi ý cho tôi thực đơn ngày mai cho 5 người");
+   assert.equal(await dlg.getByText("Người cùng ăn (khẩu vị đã lưu)",{exact:true}).count(),0);
    await btn("Gửi câu hỏi",dlg).tap();
-   const checks=dlg.locator(".assistant-check-details").last();
-   await checks.waitFor();
-   assert.equal(await checks.getAttribute("open"),null,"repeated preference details must be collapsed");
-   await checks.locator("summary").first().tap();
-   await dlg.getByText("Khẩu vị đã lưu · 2 người ăn",{exact:true}).waitFor();
-   assert.match(await dlg.innerText(),/Cần tránh \/ dị ứng \(đã loại\): Cà rốt, Chuối, Sữa tươi/);
-   assert.match(await dlg.innerText(),/Không thích \(ưu tiên món khác\): Cá/);
-   assert.ok(await btn("Lên món Cơm QA",dlg).isVisible());
-   assert.equal(await btn("Lên món Cá QA",dlg).count(),0);
+   await dlg.getByText(/Xin lỗi, hiện mình chưa tìm được câu trả lời phù hợp/).waitFor();
+   assert.equal(await dlg.getByText(/Dựa trên kho hiện tại/).count(),0);
+   assert.equal(await dlg.getByText(/Khẩu vị đã lưu/).count(),0);
    assert.ok(await geom());await btn("Đóng",dlg).tap();
  });
- await step("Plan UI shows combined preferences and neutral meal before fish; no stock writes",async()=>{
+ await step("Meal plan supports current-turn restrictions and actual diners, no legacy taste",async()=>{
    await btn("Thực đơn",page.locator(".mobile-nav")).tap();
    await page.getByRole("heading",{name:"Thực đơn",exact:true}).waitFor();
    await btn("Gợi ý kế hoạch").tap();const dlg=page.getByRole("dialog",{name:"Gợi ý kế hoạch nấu ăn"});
    await dlg.getByLabel("Thời điểm cần gợi ý",{exact:true}).selectOption("tonight");
    await dlg.getByRole("checkbox",{name:"Thành viên thử",exact:true}).check();
+   await dlg.getByRole("checkbox",{name:/Kiêng cá và chế phẩm/}).check();
    await btn("Tạo gợi ý",dlg).tap();
-   await dlg.getByText("Khẩu vị đã lưu · 2 người ăn",{exact:true}).waitFor();
-   assert.match(await dlg.innerText(),/Không thích \(ưu tiên món khác\): Cá/);
-   assert.ok(await dlg.getByText("1/1 bữa trong bản nháp",{exact:true}).isVisible());
+   await dlg.getByText("1/1 bữa trong bản nháp",{exact:true}).waitFor();
+   assert.equal(await dlg.getByText(/Khẩu vị đã lưu/).count(),0);
    const label=dlg.getByLabel("Món cho bữa gợi ý 1",{exact:true});
-   assert.equal(await label.locator("option:checked").textContent(),"Cơm QA");
-   assert.match(await label.innerText(),/Cá QA · có nguyên liệu không thích/);
-   assert.doesNotMatch(await label.innerText(),/Chuối QA|Sữa QA/);
+   assert.doesNotMatch(await label.innerText(),/Cá QA/);
+   assert.match(await label.innerText(),/Chuối QA|Sữa QA/);
    assert.ok(await geom());
    await btn("Đóng",dlg).tap();
    assert.deepEqual(await api(p+"/inventory"),before);assert.deepEqual(await api(p+"/meal-plans"),beforeMeals);
  });
- console.log("SAVED PREFERENCES UI "+passed+"/2 PASS");
-}catch(e){console.error("SAVED PREFERENCES UI FAILED",e.stack??e.message);process.exitCode=1}
+ console.log("RETIRED PREFERENCES UI "+passed+"/2 PASS");
+}catch(e){console.error("RETIRED PREFERENCES UI FAILED",e.stack??e.message);process.exitCode=1}
 finally{if(browser)await browser.close();child.kill("SIGTERM");await Promise.race([new Promise(r=>child.once("exit",r)),wait(2000)]);await rm(cwd,{recursive:true,force:true});}

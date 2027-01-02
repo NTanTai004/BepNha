@@ -1,4 +1,3 @@
-import {DietaryPicker,type DietaryGroup} from "./dietary";
 import { useEffect, useState } from "react";
 import {
   UserRound,
@@ -55,7 +54,7 @@ export function SettingsPage(p: PageProps & { logout: () => void; spaces:Row[]; 
   const { api, space, me, config, refresh } = p;
   const path = `/spaces/${space.id}`;
   const [display, setDisplay] = useState(me.display_name),
-    [goal, setGoal] = useState(me.preferences?.goal ?? "use_soon"),
+    [goal, setGoal] = useState(me.preferences?.goal==="taste"?"use_soon":me.preferences?.goal ?? "use_soon"),
     [minutes, setMinutes] = useState(
       String(me.preferences?.max_cook_minutes ?? ""),
     ),
@@ -80,21 +79,12 @@ export function SettingsPage(p: PageProps & { logout: () => void; spaces:Row[]; 
     [inviteEmail, setInviteEmail] = useState(""),
     [inviteRole, setInviteRole] = useState("member"),
     [invitation, setInvitation] = useState(""),
-    [foodIds, setFoodIds] = useState<string[]>([]),
-    [foodSearch, setFoodSearch] = useState(""),
-    [foodPref, setFoodPref] = useState("like"),
-    [dietGroups,setDietGroups]=useState<DietaryGroup[]>(me.preferences?.dietary_groups??[]),
     [notifKind, setNotifKind] = useState("expiry"),
     [inapp, setInapp] = useState(true),
     [push, setPush] = useState(false),
     [quietFrom, setQuietFrom] = useState(""),
     [quietUntil, setQuietUntil] = useState("");
   const members = useResource<Row[]>(() => api(path + "/members"), [path]);
-  const catalog = useResource(() => api(path + "/catalog"), [path]);
-  const preferences = useResource<Row[]>(
-    () => api("/me/food-preferences"),
-    [path],
-  );
   const notification = useResource<Row[]>(
     () => api("/me/notification-preferences"),
     [api],
@@ -453,113 +443,6 @@ export function SettingsPage(p: PageProps & { logout: () => void; spaces:Row[]; 
       </section>
       <section className="card settings-section">
         <SectionTitle
-          title="Khẩu vị của riêng bạn"
-          description="Chọn nhóm kiêng hoặc nhiều thực phẩm riêng. Thích/không thích điều chỉnh điểm; cần tránh/dị ứng loại khỏi gợi ý."
-        />
-        <div className="stack">
-          <DietaryPicker value={dietGroups} onChange={setDietGroups} title="Nhóm cần tránh đã lưu" hint="Áp dụng cả cho gợi ý món, chatbot và kế hoạch. Không phải chứng nhận an toàn dị ứng."/>
-          <button className="btn secondary" disabled={a.busy} onClick={()=>void a.run(async()=>{
-            await api("/me/dietary-groups",{method:"PUT",body:{groups:dietGroups}});refresh();
-          },"Đã lưu nhóm cần tránh.")}>Lưu nhóm cần tránh</button>
-          <small className="muted">Nếu đánh dấu “Cá” hoặc “Ớt” chung là cần tránh/dị ứng, hệ thống cũng hiểu theo nhóm tương ứng. Chọn cá hồi riêng nếu chỉ muốn tránh đúng loại đó.</small>
-        </div>
-        {preferences.value?.filter((f) => catalog.value?.foods.some((food: Row) => food.id === f.food_id)).map((f) => (
-          <div className="row between simple-row" key={f.food_id}>
-            <b>{f.name}</b>
-            <span className="pill neutral">
-              {
-                (
-                  {
-                    like: "Thích",
-                    dislike: "Không thích",
-                    avoid: "Tránh",
-                    allergy: "Dị ứng",
-                  } as Row
-                )[f.preference]
-              }
-            </span>
-            <button
-              className="icon-btn danger-text"
-              aria-label={"Bỏ " + f.name}
-              onClick={() =>
-                void a.run(async () => {
-                  await api(path + "/preferences/foods", {
-                    method: "PUT",
-                    body: { food_id: f.food_id, preference: "none" },
-                  });
-                  preferences.refresh();
-                })
-              }
-            >
-              <Trash2 size={17} />
-            </button>
-          </div>
-        ))}
-        <form
-          className="stack"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void a.run(async () => {
-              await api(path + "/preferences/foods", {
-                method: "PUT",
-                body: { food_ids: foodIds, preference: foodPref },
-              });
-              setFoodIds([]);
-              setFoodSearch("");
-              preferences.refresh();
-            }, "Đã lưu khẩu vị.");
-          }}
-        >
-          <Field label="Tìm thực phẩm cho khẩu vị">
-            <input
-              type="search"
-              value={foodSearch}
-              onChange={(e) => setFoodSearch(e.target.value)}
-              placeholder="Tìm tên nguyên liệu"
-            />
-          </Field>
-          <fieldset style={{ margin: 0, minWidth: 0, border: "1px solid var(--line)", borderRadius: 12, padding: 12 }}>
-            <legend>Thực phẩm ({foodIds.length} đã chọn)</legend>
-            <div className="stack" style={{ maxHeight: 220, overflowY: "auto" }}>
-              {catalog.value?.foods.filter((f: Row) =>
-                f.name.toLocaleLowerCase("vi-VN").includes(foodSearch.trim().toLocaleLowerCase("vi-VN"))
-              ).map((f: Row) => (
-                <label className="row" key={f.id} style={{ gap: 8 }}>
-                  <input
-                    type="checkbox"
-                    checked={foodIds.includes(f.id)}
-                    disabled={!foodIds.includes(f.id) && foodIds.length >= 100}
-                    onChange={(e) => setFoodIds((prev) => e.target.checked
-                      ? [...prev, f.id]
-                      : prev.filter((id) => id !== f.id))}
-                  />
-                  <span>{f.name}</span>
-                </label>
-              ))}
-            </div>
-            <small>Chọn nhiều thực phẩm, sau đó lưu một lần. Tìm kiếm không làm mất các mục đã chọn.</small>
-            {foodIds.length > 0 && (
-              <button type="button" className="text-btn" onClick={() => setFoodIds([])}>Bỏ tất cả mục đã chọn</button>
-            )}
-          </fieldset>
-          <Field label="Sở thích">
-            <select
-              value={foodPref}
-              onChange={(e) => setFoodPref(e.target.value)}
-            >
-              <option value="like">Thích</option>
-              <option value="dislike">Không thích</option>
-              <option value="avoid">Cần tránh</option>
-              <option value="allergy">Dị ứng</option>
-            </select>
-          </Field>
-          <button className="btn primary" disabled={a.busy || !foodIds.length}>
-            Lưu khẩu vị
-          </button>
-        </form>
-      </section>
-      <section className="card settings-section">
-        <SectionTitle
           title="Sắp xếp trang chủ"
           description="Kéo để sắp xếp hoặc dùng nút lên/xuống. Ẩn widget không cần."
         />
@@ -813,7 +696,7 @@ export function SettingsPage(p: PageProps & { logout: () => void; spaces:Row[]; 
             </Field>
             <div className="notice">
               <Info size={18} />
-              <div>Kho, lịch sử nhập/xuất, thực đơn (kể cả tên món và lượng nguyên liệu của các bữa đã lên lịch từ công thức riêng), danh sách mua sắm và công thức chia sẻ của kho hiện tại được giữ nguyên và sẽ trở thành dữ liệu chung. Nội dung công thức riêng và các bước nấu gốc, AI riêng và khẩu vị vẫn thuộc tài khoản của bạn. Các thành viên mới giữ kho riêng của họ.</div>
+              <div>Kho, lịch sử nhập/xuất, thực đơn (kể cả tên món và lượng nguyên liệu của các bữa đã lên lịch từ công thức riêng), danh sách mua sắm và công thức chia sẻ của kho hiện tại được giữ nguyên và sẽ trở thành dữ liệu chung. Nội dung công thức riêng và các bước nấu gốc, hội thoại AI riêng vẫn thuộc tài khoản của bạn. Các thành viên mới giữ kho riêng của họ.</div>
             </div>
             <label className="row" style={{ alignItems: "flex-start", gap: 8 }}>
               <input type="checkbox" checked={shareConfirmed} onChange={(e) => setShareConfirmed(e.target.checked)} />

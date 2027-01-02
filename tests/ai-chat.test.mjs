@@ -71,13 +71,13 @@ test("AI-v11 provider context minimizes fields and explicitly accounts for omitt
 
 test("AI-v11 history only reuses successful previously-consented pairs in same conversation",()=>{
   const rows=[
-    {id:"A4",role:"assistant",content:"prior good",structured_result:{provider:"gemini",provider_context_version:1,provider_history_user_id:"U4"}},
+    {id:"A4",role:"assistant",content:"prior good",structured_result:{provider:"gemini",provider_context_version:2,provider_history_user_id:"U4"}},
     {id:"U4",role:"user",content:"qa@example.test; có món khác không?"},
     {id:"A3",role:"assistant",content:"LOCAL_ONLY",structured_result:{provider:"algorithm",provider_history_user_id:"U3"}},
     {id:"U3",role:"user",content:"LOCAL_SECRET"},
     {id:"A2",role:"assistant",content:"legacy",structured_result:{provider:"gemini"}},
     {id:"U2",role:"user",content:"legacy question"},
-    {id:"A1",role:"assistant",content:"older good",structured_result:{provider:"gemini",provider_context_version:1,provider_history_user_id:"U1"}},
+    {id:"A1",role:"assistant",content:"older good",structured_result:{provider:"gemini",provider_context_version:2,provider_history_user_id:"U1"}},
     {id:"U1",role:"user",content:"older question"},
   ];
   const history=consentedHistory(rows,"different_current");
@@ -180,7 +180,6 @@ test("AI-v11 HTTP: real scoped synthetic inventory, explicit consent, multi-turn
   // Distinct private stock must not be sent to this user's provider context.
   const otherFood=(await req(outsiderP+"/foods",{method:"POST",user:"outsider",body:{name:"OUTSIDE_PRIVATE_FOOD",category_id:otherCatalog.categories[0].id,base_unit_id:g}})).id;
   await createConfirm(outsiderP,[{food_id:otherFood,quantity_input:30,input_unit_id:g,location_id:otherCatalog.locations[0].id,acquired_on:day(),actual_expiry_on:day(1)}],"outsider");
-  await req(p+"/preferences/foods",{method:"PUT",body:{food_id:rice,preference:"like"}});
   const recipe=(await req(p+"/recipes",{method:"POST",body:{name:"Món QA",base_servings:1,cook_minutes:10,ingredients:[{food_id:rice,quantity_base:20}],steps:["Bước thử"]}})).id;
   const plan=(await req(p+"/meal-plans",{method:"POST",body:{name:"Kế hoạch QA",period_type:"day",start_on:day(),status:"active"}})).id;
   await req(p+"/meal-entries",{method:"POST",body:{plan_id:plan,recipe_id:recipe,meal_on:day(),slot:"lunch",servings:1}});
@@ -213,7 +212,7 @@ test("AI-v11 HTTP: real scoped synthetic inventory, explicit consent, multi-turn
   assert.equal(context.inventory.length,4);
   assert.equal(context.inventory.some(x=>x.status==="unknown_date"),true);
   assert.equal(context.inventory.some(x=>x.is_estimated&&x.status==="reference_soon"),true);
-  assert.ok(context.food_preference_rules.some(x=>x.name==="Gạo trắng"&&x.rule==="like"));
+  assert.deepEqual(context.food_preference_rules,[]);
   assert.ok(context.planned_meals_next_7_days.some(x=>x.name==="Món QA"));
   assert.ok(context.projected_requirements_next_7_days.some(x=>x.food_name==="Gạo trắng"&&x.required===20));
   for(const privateField of [space,outsiderSpace,user.id,outsiderUser.id,conversation,rice,carrot,users[0].email,users[1].email,"OUTSIDE_PRIVATE_FOOD","PRIVATE_TITLE_DO_NOT_SEND","QA-PRIVATE-NAME","LOCAL_DO_NOT_SEND","SYNTHETIC_ACK_MISSING",cfg.geminiKey])
@@ -221,7 +220,7 @@ test("AI-v11 HTTP: real scoped synthetic inventory, explicit consent, multi-turn
   const retry=await post(firstQuestion,{allow_provider:true,synthetic_data:true,memberIds:[outsiderUser.id]},key);
   assert.equal(retry.id,answer.id);
   assert.equal(providerCalls.length,1);
-  const second=await post("Có cách nấu khác không?",{allow_provider:true,synthetic_data:true});
+  const second=await post("Có cách nấu khác từ kho không?",{allow_provider:true,synthetic_data:true});
   assert.equal(second.structured_result.provider,"gemini");
   assert.equal(providerCalls[1].contents[0].role,"user");
   assert.equal(providerCalls[1].contents[0].parts[0].text,firstQuestion);

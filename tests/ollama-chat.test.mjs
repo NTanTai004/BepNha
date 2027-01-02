@@ -111,14 +111,14 @@ test('Live-mode authenticated HTTP + isolated SQL + simulated local model: auto 
   const newConv=user=>api(path+'/ai-conversations',{title:'Private '+user},user);
   const a=await newConv(0),b=await newConv(1);
   const send=(id,content,user=0,extras={},key=uuid())=>api(path+'/ai-conversations/'+id+'/messages',{content,goal:'taste',servings:2,recipe_source:'pantry',allow_provider:true,synthetic_data:false,...extras},user,200,key);
-  const ownQ='OWN-HISTORY-LOCAL-ALFA',memberQ='MEM-HISTORY-LOCAL-BETA';
+  const ownQ='OWN-HISTORY-LOCAL-ALFA trong kho',memberQ='MEM-HISTORY-LOCAL-BETA trong kho';
   const key=uuid(), first=await send(a.id,ownQ,0,{},key);
   assert.equal(first.structured_result.provider,'ollama');assert.equal(first.structured_result.provider_status,'success');
   assert.match(first.content,/cơm với rau/);
   assert.equal((await send(a.id,ownQ,0,{},key)).id,first.id);assert.equal(calls.length,1);
   await send(b.id,memberQ,1);
   assert(!JSON.stringify(calls[1]).includes(ownQ));assert(JSON.stringify(calls[1]).includes('430'));
-  await send(a.id,'Hỏi tiếp về cách nấu',0);
+  await send(a.id,'Hỏi tiếp về cách nấu từ kho',0);
   assert(JSON.stringify(calls[2]).includes(ownQ));assert(!JSON.stringify(calls[2]).includes(memberQ));
   for(const [i,p] of calls.entries()){
     const raw=JSON.stringify(p);for(const x of [owner.id,member.id,space,a.id,b.id,...users.flatMap(x=>[x.email,x.token]),'fixture-not-a-real-gemini-key'])assert(!raw.includes(x),'private identifier in request '+i);

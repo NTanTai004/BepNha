@@ -130,17 +130,10 @@ try{
   await invite('member');
   assert.ok(!(await req(chatPath(),{user:'member'})).messages.some(m=>m.id===next));
  });
- await group('V11-QA-06','Bulk preferences update multiple foods and invalid member/food rolls back atomically',async()=>{
-  const p=scope('/preferences/foods');
-  await req(p,{method:'PUT',body:{food_ids:[ctx.rice,ctx.carrot],preference:'like'}});
-  const read=()=>req('/me/food-preferences');
-  const before=await read();
-  assert.equal(before.find(x=>x.food_id===ctx.rice).preference,'like');assert.equal(before.find(x=>x.food_id===ctx.carrot).preference,'like');
-  await req(p,{method:'PUT',body:{food_ids:[ctx.rice,rnd()],preference:'allergy'},status:[403,404,422]});
-  assert.equal((await read()).find(x=>x.food_id===ctx.rice).preference,'like');
-  await req(p,{user:'member',method:'PUT',body:{food_ids:[ctx.egg,ctx.tomato],preference:'avoid'}});
-  assert.ok((await req('/me/food-preferences',{user:'member'})).filter(x=>x.preference==='avoid').length>=2);
-  assert.ok(!(await read()).some(x=>x.food_id===ctx.egg&&x.preference==='avoid'));
+ await group('V11-QA-06','Retired preference API and historical global admin protections',async()=>{
+  await req(scope('/preferences/foods'),{method:'PUT',body:{food_ids:[ctx.rice,ctx.carrot],preference:'like'},status:410});
+  await req('/me/food-preferences',{status:410});
+  await req('/me/dietary-groups',{method:'PUT',body:{groups:['fish']},status:410});
   // Existing global admin API should not be a surface in the app.
   await req('/admin/catalog',{status:[403,404]});
   await req('/admin/catalog',{user:'legacyadmin',status:[403,404]});

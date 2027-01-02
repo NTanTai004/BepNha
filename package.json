@@ -1,6 +1,6 @@
 {
   "name": "bep-nha",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -32,7 +32,8 @@
     "test:e2e:v17": "node tests/v17-web-browser.mjs && node tests/saved-preferences-browser.mjs",
     "test:e2e:v18": "node tests/v18-discard-browser.mjs && node tests/v18-ai-browser.mjs",
     "test:e2e:v19": "node tests/v19-ai-browser.mjs",
-    "test:ai:v19:live": "node scripts/v19-ai-live-replay.mjs"
+    "test:ai:v19:live": "node scripts/v19-ai-live-replay.mjs",
+    "test:ai:v110:live": "node scripts/v110-ai-live.mjs"
   },
   "engines": {
     "node": ">=22.18"

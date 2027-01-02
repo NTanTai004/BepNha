@@ -49,7 +49,6 @@ test('Exact three supplied screenshots replayed through real HTTP + private SQL;
  const base='http://127.0.0.1:'+server.address().port+'/api/v1';
  const req=async(path,body,method=body===undefined?'GET':'POST')=>{const resp=await fetch(base+path,{method,headers:{Authorization:'Bearer '+u.token,'Content-Type':'application/json','Idempotency-Key':randomUUID()},...(body===undefined?{}:{body:JSON.stringify(body)})});const data=await resp.json();assert.ok(resp.ok,JSON.stringify(data));return data;};
  await req('/me');const space=(await req('/spaces')).find(s=>s.kind==='personal'),p='/spaces/'+space.id,catalog=await req(p+'/catalog');
- for(const [name,preference] of [['Cá','dislike'],['Sữa tươi','avoid'],['Chuối','avoid']])await req(p+'/preferences/foods',{food_id:catalog.foods.find(x=>x.name===name).id,preference},'PUT');
  const inv=await req(p+'/inventory'),recipes=await req(p+'/recipes');
  const conv=await req(p+'/ai-conversations',{title:'Replay screenshots'});
  const ask=(content,extra={})=>req(p+'/ai-conversations/'+conv.id+'/messages',{content,servings:2,goal:'taste',allow_provider:true,...extra});
@@ -61,9 +60,8 @@ test('Exact three supplied screenshots replayed through real HTTP + private SQL;
  }
  assert.match(calls[0],/"category":"canh"/);
  assert.match(calls[1],/"required_names":\["canh chua"\]/);assert.match(calls[2],/"required_names":\["canh rau củ"\]/);assert.match(calls[3],/"required_names":\["canh gà"\]/);
- assert.match(calls[4],/"dislike":\["Cá"\]/);
  const ordinal=await ask("món thứ 2");assert.equal(ordinal.structured_result.recipe_drafts[0].name,"Canh khoai tây");assert.equal(ordinal.structured_result.provider_status,"recipe_reused");assert.equal(calls.length,5);
- mode='unsafe';const bad=await ask(names);assert.equal(bad.structured_result.provider,'ollama');assert.equal(bad.structured_result.recipe_drafts.length,3);assert.equal(bad.structured_result.provider_status,'recipe_partial_model');
+ mode='unsafe';const bad=await ask(names,{temporaryFoodIds:['Sữa tươi','Chuối'].map(n=>catalog.foods.find(f=>f.name===n).id)});assert.equal(bad.structured_result.provider,'ollama');assert.equal(bad.structured_result.recipe_drafts.length,3);assert.equal(bad.structured_result.provider_status,'recipe_partial_model');
  assert(bad.structured_result.recipe_drafts.every(d=>!JSON.stringify(d).match(/Sữa tươi|Chuối/)));
  assert.equal(calls.length,8,'hard-excluded ingredients were actually returned by provider before fallback');
  mode='wrong';const wrong=await ask(first);assert.equal(wrong.structured_result.provider,'recipe_samples');assert.equal(wrong.structured_result.recipe_drafts.length,3);
@@ -90,7 +88,6 @@ test('Ordinary non-food questions default to general conversation without stock 
  const base='http://127.0.0.1:'+server.address().port+'/api/v1';
  const req=async(path,body,method=body===undefined?'GET':'POST')=>{const r=await fetch(base+path,{method,headers:{Authorization:'Bearer '+u.token,'Content-Type':'application/json','Idempotency-Key':randomUUID()},...(body===undefined?{}:{body:JSON.stringify(body)})});const d=await r.json();assert(r.ok,JSON.stringify(d));return d};
  await req('/me');const p='/spaces/'+(await req('/spaces')).find(s=>s.kind==='personal').id,cat=await req(p+'/catalog');
- await req(p+'/preferences/foods',{food_id:cat.foods.find(f=>f.name==='Sữa tươi').id,preference:'avoid'},'PUT');
  const conv=await req(p+'/ai-conversations',{title:'General question'});
  const ask=content=>req(p+'/ai-conversations/'+conv.id+'/messages',{content,goal:'taste',servings:2,allow_provider:true});
  const other=await ask('Tại sao bầu trời có màu xanh?');

@@ -50,7 +50,7 @@ test("Public search intent, constant vocabulary and safe source-only links",asyn
  assert(vegan.recipes.every(x=>x.category==="Vegan"));
  await assert.rejects(searchWebRecipes({...config,recipeWebEnabled:false},planRecipeSearch(generic)),e=>e.providerStatus==="web_disabled");
 });
-test("Actual Bếp Nhà HTTP route finds online recipes for empty stock, reflects private preferences, preserves guide and pantry, does not write recipes",async t=>{
+test("Actual Bếp Nhà HTTP route finds online recipes for empty stock, applies explicit current-turn constraints, preserves guide and pantry, does not write recipes",async t=>{
  const model="qwen3:4b-instruct", user={id:randomUUID(),email:"web-fixture@example.test",token:"web-fixture-"+randomUUID(),email_confirmed_at:new Date().toISOString(),user_metadata:{display_name:"Web Fixture"}};
  const db=await localDb({authUsers:[user]});let calls=[],mode="good",modelCalls=0;
  const cfg={development:true,host:"127.0.0.1",recipeWebEnabled:true,ollamaLocalEnabled:true,ollamaNoCloud:true,ollamaModel:model,
@@ -75,15 +75,10 @@ test("Actual Bếp Nhà HTTP route finds online recipes for empty stock, reflect
  await api("/me");
  const s=(await api("/spaces")).find(x=>x.kind==="personal").id,p="/spaces/"+s;
  const catalog=await api(p+"/catalog");
- for(const [name,preference] of [["Cá","dislike"],["Sữa tươi","avoid"],["Chuối","avoid"],["Gạo trắng","like"]]){
-  const food=catalog.foods.find(f=>f.name===name);
-  assert.ok(food,name);
-  await api(p+"/preferences/foods",{food_id:food.id,preference},"PUT");
- }
  const pantry=await api(p+"/inventory"),recipes=await api(p+"/recipes");
  const cid=(await api(p+"/ai-conversations",{title:"Public recipe test"})).id;
  const ask=(content,extra={})=>api(p+"/ai-conversations/"+cid+"/messages",{content,servings:2,goal:"no_purchase",allow_provider:true,...extra});
- const r=await ask(generic);
+ const r=await ask(generic,{temporaryFoodIds:[catalog.foods.find(f=>f.name==="Sữa tươi").id,catalog.foods.find(f=>f.name==="Chuối").id,catalog.foods.find(f=>f.name==="Cá").id]});
  assert.equal(r.structured_result.provider,"web");
  assert.equal(r.structured_result.provider_status,"web_sources");
  assert.equal(r.structured_result.snapshot_date,null);
