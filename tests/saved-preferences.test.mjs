@@ -32,7 +32,7 @@ test("Retired personalization: legacy SQL records are inert for recommendations,
      if(mode==="offline")throw Error("offline");
      const req=JSON.parse(opts.body);payloads.push(req);const raw=req.messages.at(-1).content;
      assert(!raw.includes("OLD_PRIVATE_TASTE_NOTE")&&!raw.includes("OLD_PRIVATE_TASTE_FOOD"));
-     let answer=raw.includes("sườn")?{recipes:[{name:"Sườn sốt chua ngọt",cook_minutes:35,ingredients:["400 g Sườn heo","25 g Đường","25 ml Giấm","80 ml Nước"],steps:["Chặt sườn heo, áp chảo.","Hòa đường, giấm với nước.","Om sườn trong sốt đến chín mềm."]}]}: {answer:raw.includes("thực đơn")?"Bữa sáng: bánh mì trứng. Bữa trưa: cá kho, cơm và canh rau. Bữa tối: sườn sốt chua ngọt cho 5 người.":"Mặt Trăng quay quanh Trái Đất."};
+     let answer=raw.includes("sườn")?{recipes:[{name:"Sườn sốt chua ngọt",cook_minutes:35,ingredients:["400 g Sườn heo","25 g Đường","25 ml Giấm","80 ml Nước"],steps:["Chặt sườn heo, áp chảo.","Hòa đường, giấm với nước.","Om sườn trong sốt đến chín mềm."]}]}: {answer:raw.includes("thực đơn")?"Bữa sáng: bánh mì trứng. Bữa trưa: cá kho, cơm và canh rau. Bữa tối: sườn sốt chua ngọt cho 5 người. Thực đơn phù hợp với mọi nhóm tuổi, không chứa thực phẩm gây dị ứng phổ biến.":"Mặt Trăng quay quanh Trái Đất."};
      return json({model,done:true,message:{role:"assistant",content:JSON.stringify(answer)}});
    }};
  const server=createServer(createApp({db,config:cfg,localUsers:users}));
@@ -73,7 +73,7 @@ test("Retired personalization: legacy SQL records are inert for recommendations,
    const r=await ask(q);
    assert.equal(r.structured_result.provider,"ollama");assert.equal(r.structured_result.snapshot_date,null);assert.equal(r.structured_result.servings,5);
    assert.equal(r.structured_result.saved_preferences,undefined);assert.deepEqual(r.structured_result.dietary_groups,[]);
-   assert(!JSON.stringify(payloads.at(-1)).includes('"inventory"'));assert.doesNotMatch(r.content,/Dựa trên kho|chưa đáp ứng điều kiện kiêng/);
+   assert(!JSON.stringify(payloads.at(-1)).includes('"inventory"'));assert.doesNotMatch(r.content,/Dựa trên kho|chưa đáp ứng điều kiện kiêng|phù hợp với mọi nhóm tuổi|không chứa thực phẩm gây dị ứng phổ biến/);
  }
  const known=await ask("Mặt Trăng chuyển động như thế nào?",{recipe_source:"web"});assert.equal(known.structured_result.provider,"ollama");assert.match(known.content,/Mặt Trăng/);
  // Use a second actor to isolate four/minute quota.

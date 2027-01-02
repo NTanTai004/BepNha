@@ -25,7 +25,7 @@ try {
   ['Tìm công thức món sườn sốt chua ngọt','web','recipe'],
  ];
  let failures=0;
- for(const [content,recipe_source,intent] of prompts){try{
+ for(const [content,recipe_source,intent] of (process.argv.includes("--menu-only")?prompts.slice(0,1):prompts)){try{
   const start=Date.now(),r=await req(p+'/ai-conversations/'+conv.id+'/messages',{content,recipe_source,goal:'use_soon',servings:2,allow_provider:true});
   const m=r.structured_result;
   console.log(JSON.stringify({content,seconds:Math.round((Date.now()-start)/1000),provider:m.provider,status:m.provider_status,scope:m.topic_scope,servings:m.servings,answer:r.content,drafts:m.recipe_drafts?.map(d=>({name:d.name,source:d.source,ingredients:d.ingredients.map(i=>i.raw),steps:d.steps})),sources:m.web_recipes?.map(x=>({title:x.title,url:x.source_url}))}));
@@ -34,5 +34,5 @@ try {
   else assert(m.web_recipes?.length||m.recipe_drafts?.length,'No recipe answer');
  }catch(e){failures++;console.error('LIVE FAIL',content,e.message)}}
  assert.deepEqual(await req(p+'/inventory'),before);
- console.log('LIVE v1.10 smoke: '+(prompts.length-failures)+'/'+prompts.length+' turns passed routing and non-empty output checks; review text for quality.');if(failures)process.exitCode=1;
+ const count=process.argv.includes('--menu-only')?1:prompts.length; console.log('LIVE v1.10 smoke: '+(count-failures)+'/'+count+' turns passed routing and non-empty output checks; review text for quality.');if(failures)process.exitCode=1;
 } finally {server.closeAllConnections();await new Promise(r=>server.close(r));await db.close();}
